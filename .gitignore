@@ -16,3 +16,7 @@ local.properties
 /keystore.properties
 /keystore/
 opencode.json
+
+# 本地构建临时目录（user.home / tmpdir 重定向到此，见 AGENTS 规则）
+/.buildhome/
+/.kotlin/

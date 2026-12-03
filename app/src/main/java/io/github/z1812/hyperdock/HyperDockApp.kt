@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.z1812.hyperdock.xposed.LogUtil as Log
 import io.github.z1812.hyperdock.compose.data.PrefsRepository
+import io.github.z1812.hyperdock.compose.data.ShortcutPruner
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.security.MessageDigest
@@ -34,6 +35,10 @@ class HyperDockApp : Application(), XposedServiceHelper.OnServiceListener {
     override fun onCreate() {
         super.onCreate()
         AppLocaleController.apply(this, configPrefs.getString(PrefKeys.LOCALE, "").orEmpty())
+        // 放在注册监听器与绑定 XposedService 之前：此时清理的写入不会走增量同步，
+        // 而是随后由 onServiceBind 的 syncAllToRemote 全量 diff 一次性带到 Hook 进程。
+        // 反过来先绑定再清理，就要依赖增量同步把一串 remove 补过去，多一条出错路径。
+        ShortcutPruner.prune(PrefsRepository(this), this)
         XposedServiceHelper.registerListener(this)
         configPrefs.registerOnSharedPreferenceChangeListener(configPrefsListener)
     }

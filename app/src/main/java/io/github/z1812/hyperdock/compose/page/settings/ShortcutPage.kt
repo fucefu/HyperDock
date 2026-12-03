@@ -80,6 +80,7 @@ import io.github.z1812.hyperdock.compose.component.rememberCustomIconBitmap
 import io.github.z1812.hyperdock.compose.data.PrefsRepository
 import io.github.z1812.hyperdock.compose.data.ShortcutCatalog
 import io.github.z1812.hyperdock.compose.data.ShortcutItem
+import io.github.z1812.hyperdock.compose.data.ShortcutPruner
 import io.github.z1812.hyperdock.compose.data.rememberBooleanPreference
 import io.github.z1812.hyperdock.compose.data.rememberLongPreference
 import io.github.z1812.hyperdock.compose.data.rememberStringPreference
@@ -155,6 +156,10 @@ internal fun ShortcutPage(
     // 系统磁贴目录由 SystemUI 推送。首次安装、或广播到达时模块 App 还没启动过的情况下，
     // 这里主动补拉一次；拿到后重读列表 —— 目录会让本机不支持的磁贴从选择器里消失。
     LaunchedEffect(Unit) {
+        // 进页面先清一遍：应用可能是这次开机后被卸载的，App 启动时那次清理没赶上。
+        // 只动配置，不用重读 catalog —— 第三方条目本来就是 queryIntentServices 动态枚举的，
+        // 应用卸载后它自然不在列表里；清理让"已添加"侧的 id 与 catalog 对齐即可。
+        ShortcutPruner.prune(prefs, context)
         if (SystemTileCatalogCache.isReady(context)) return@LaunchedEffect
         SystemTileCatalogCache.requestRefresh(context)
         delay(1_200L)

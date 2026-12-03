@@ -72,6 +72,12 @@ object ShortcutCatalog {
     private class HyperIslandEntry(val id: String, @StringRes val labelRes: Int)
 
     /**
+     * HyperIsland 条目的 id 清单。它们不是系统磁贴、也不属于任何第三方包，
+     * 供 [ShortcutPruner] 判定"这条 id 是否仍然有效"时使用。
+     */
+    val hyperIslandIds: Set<String> = HYPER_ISLAND_ENTRIES.map { it.id }.toSet()
+
+    /**
      * 系统磁贴清单。
      *
      * 优先用 SystemUI 探测回来的目录（[SystemTileCatalogCache]）：里面只有**本机确实

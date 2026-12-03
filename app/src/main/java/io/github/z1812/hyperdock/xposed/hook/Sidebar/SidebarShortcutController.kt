@@ -1152,6 +1152,10 @@ internal object SidebarShortcutController {
             // 第三方磁贴：icon 留空（见上方注释），默认图标走 loadInjectedDrawable。
             val pkg = id.substringBeforeLast('/')
             val component = ComponentName.unflattenFromString(normalizeComponentId(id)) ?: return null
+            // 应用被卸载（或更新后移除了这个 QS 服务）时，包内已无该服务。与上方快速启动
+            // 分支同构：查不到就丢弃。否则 thirdPartyLabel 会兜底成包名、图标退化成灰色
+            // 占位图，渲染成一条永远点不动的残留快捷方式。
+            if (!serviceExists(component)) return null
             ShortcutTarget(
                 pkg,
                 "",
@@ -1161,6 +1165,19 @@ internal object SidebarShortcutController {
         } else {
             null
         }
+    }
+
+    /**
+     * 第三方磁贴所属的 QS 服务是否仍然存在。
+     *
+     * 应用被卸载后 [android.content.pm.PackageManager.getServiceInfo] 抛
+     * `NameNotFoundException`，此处统一折算成 false。
+     * 拿不到宿主 Context 时返回 true —— 宁可暂时多显示一条，也不能因为一次
+     * 反射失败就把所有第三方快捷方式一起判死。
+     */
+    private fun serviceExists(component: ComponentName): Boolean {
+        val context = appContext() ?: return true
+        return runCatching { context.packageManager.getServiceInfo(component, 0) }.isSuccess
     }
 
     private data class ShortcutTarget(
