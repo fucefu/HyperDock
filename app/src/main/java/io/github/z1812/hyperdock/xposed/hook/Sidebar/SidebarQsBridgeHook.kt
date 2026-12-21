@@ -16,7 +16,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import io.github.z1812.hyperdock.systemtile.SystemTileCatalogProtocol
 import io.github.z1812.hyperdock.systemtile.SystemTileSpecs
-import org.luckypray.dexkit.DexKitBridge
+import io.github.z1812.hyperdock.xposed.hook.DexKitHub
 import java.lang.reflect.Field
 
 /**
@@ -144,26 +144,23 @@ object SidebarQsBridgeHook {
 
     private fun findHostClass(loader: ClassLoader): Class<*>? {
         runCatching { Class.forName(HOST_CLASS, false, loader) }.getOrNull()?.let { return it }
-        return runCatching {
-            System.loadLibrary("dexkit")
-            DexKitBridge.create(loader, false).use { bridge ->
-                bridge.findClass {
-                    searchPackages("com.android.systemui.qs.pipeline.domain.adapter")
-                }.asSequence().mapNotNull { data ->
-                    runCatching { data.getInstance(loader) }.getOrNull()
-                }.firstOrNull { type ->
-                    runCatching {
-                        type.declaredMethods.any { method ->
-                            method.parameterCount == 1 &&
-                                method.parameterTypes[0] == ComponentName::class.java
-                        } && type.declaredMethods.any { method ->
-                            method.parameterCount == 1 &&
-                                method.parameterTypes[0] == String::class.java
-                        }
-                    }.getOrDefault(false)
-                }
+        return DexKitHub.query(loader) { bridge ->
+            bridge.findClass {
+                searchPackages("com.android.systemui.qs.pipeline.domain.adapter")
+            }.asSequence().mapNotNull { data ->
+                runCatching { data.getInstance(loader) }.getOrNull()
+            }.firstOrNull { type ->
+                runCatching {
+                    type.declaredMethods.any { method ->
+                        method.parameterCount == 1 &&
+                            method.parameterTypes[0] == ComponentName::class.java
+                    } && type.declaredMethods.any { method ->
+                        method.parameterCount == 1 &&
+                            method.parameterTypes[0] == String::class.java
+                    }
+                }.getOrDefault(false)
             }
-        }.getOrNull()
+        }
     }
 
     // ───────────────────── 系统磁贴目录（catalog）─────────────────────

@@ -20,3 +20,6 @@ opencode.json
 # 本地构建临时目录（user.home / tmpdir 重定向到此，见 AGENTS 规则）
 /.buildhome/
 /.kotlin/
+
+# 工作副本：验证记录、构建产物、诊断日志，不入库
+/_work/

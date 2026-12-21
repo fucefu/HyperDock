@@ -50,6 +50,12 @@ object PrefKeys {
     const val ALL_APPS_CUSTOM_ENABLED = "all_apps_custom_enabled"
     const val ALL_APPS_CUSTOM_MODE = "all_apps_custom_mode"
     const val ALL_APPS_CUSTOM_PACKAGES = "all_apps_custom_packages"
+    /**
+     * 白名单模式下已选应用的显示顺序，逗号分隔包名。
+     * 只记录用户显式排过序的包名；没记录的按原生相对顺序垫后（稳定重排，见
+     * SidebarShortcutController.filterCustomApps）。黑名单模式忽略此值。
+     */
+    const val ALL_APPS_CUSTOM_ORDER = "all_apps_custom_order"
 
     // 快捷方式
     const val SHORTCUTS_ENABLED = "shortcuts_enabled"
@@ -122,6 +128,7 @@ object PrefKeys {
         ALL_APPS_CUSTOM_ENABLED,
         ALL_APPS_CUSTOM_MODE,
         ALL_APPS_CUSTOM_PACKAGES,
+        ALL_APPS_CUSTOM_ORDER,
         SHORTCUTS_ENABLED,
         SHORTCUTS_ADDED,
         SHORTCUTS_ORDER,

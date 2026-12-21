@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import io.github.z1812.hyperdock.PrefKeys
 import io.github.z1812.hyperdock.xposed.ConfigManager
 import io.github.z1812.hyperdock.xposed.hook.BaseHook
+import io.github.z1812.hyperdock.xposed.hook.DexKitHub
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.lang.reflect.Method
@@ -15,7 +16,6 @@ import java.util.Collections
 import java.util.WeakHashMap
 import java.util.HashSet
 import java.util.concurrent.atomic.AtomicBoolean
-import org.luckypray.dexkit.DexKitBridge
 
 /**
  * 安全中心侧边栏（全局 Dock）默认展开全部应用。
@@ -71,20 +71,24 @@ object SidebarDefaultExpandHook : BaseHook() {
             val opening = chain.args.getOrNull(1) as? Boolean ?: false
             sidebarOpen.set(opening)
             if (opening && ConfigManager.getBoolean(PrefKeys.SIDEBAR_PANEL_CACHE, false)) {
-                chain.args.firstOrNull()?.let { findRootView(it)?.visibility = View.VISIBLE }
+                DexKitHub.timedOpen("showCachedPanel") {
+                    chain.args.firstOrNull()?.let { findRootView(it)?.visibility = View.VISIBLE }
+                }
             }
             val result = chain.proceed()
             if (opening && autoExpandEnabled()) {
-                val wrapper = chain.args.firstOrNull() ?: return@intercept result
-                val panel = findPanelLayout(wrapper)
-                if (panel != null) {
-                    preparePanelHooks(module, panel)
-                    expandAllApps(panel)
-                } else {
-                    findRootView(wrapper)?.post {
-                        findPanelLayout(wrapper)?.let {
-                            preparePanelHooks(module, it)
-                            expandAllApps(it)
+                DexKitHub.timedOpen("autoExpand") {
+                    val wrapper = chain.args.firstOrNull() ?: return@timedOpen
+                    val panel = findPanelLayout(wrapper)
+                    if (panel != null) {
+                        preparePanelHooks(module, panel)
+                        expandAllApps(panel)
+                    } else {
+                        findRootView(wrapper)?.post {
+                            findPanelLayout(wrapper)?.let {
+                                preparePanelHooks(module, it)
+                                expandAllApps(it)
+                            }
                         }
                     }
                 }
@@ -208,9 +212,9 @@ object SidebarDefaultExpandHook : BaseHook() {
     private fun expandAllApps(turbo: Any?) {
         if (!autoExpandEnabled()) return
         val target = turbo ?: return
-        val dockLayout = findDockLayout(target) ?: return
+        val dockLayout = DexKitHub.timedOpen("findDockLayout") { findDockLayout(target) } ?: return
         if (!isNormalDock(target)) return
-        if (hasVisibleToolbox(target)) return
+        if (DexKitHub.timedOpen("hasVisibleToolbox") { hasVisibleToolbox(target) }) return
         val staggered = autoExpandEnabled() &&
             ConfigManager.getBoolean(PrefKeys.SIDEBAR_PANEL_CACHE, false) &&
             ConfigManager.getBoolean(PrefKeys.SIDEBAR_STAGGERED_EXPAND, false)
@@ -344,8 +348,7 @@ object SidebarDefaultExpandHook : BaseHook() {
                         method.parameterTypes.all { it == Int::class.javaPrimitiveType }
                 }
             } ?: error("TurboLayout contract unavailable")
-            System.loadLibrary("dexkit")
-            val label = DexKitBridge.create(loader, false).use { bridge ->
+            val label = DexKitHub.query(loader) { bridge ->
                 bridge.findMethod {
                     matcher {
                         returnType("java.lang.String")
@@ -386,31 +389,59 @@ object SidebarDefaultExpandHook : BaseHook() {
         runCatching {
             target.javaClass.getMethod("getDockLayout").invoke(target)
         }.getOrNull()?.let { return it }
-        return target.javaClass.methods.asSequence()
+        // 兜底路径会逐个 invoke 全部无参方法，开销大：把命中的方法按类缓存下来，
+        // 后续每次滑出只 invoke 一个方法。
+        dockLayoutGetters[target.javaClass]?.let { getter ->
+            runCatching { getter.invoke(target) }.getOrNull()?.let { return it }
+        }
+        val found = target.javaClass.methods.asSequence()
             .filter { it.parameterCount == 0 && View::class.java.isAssignableFrom(it.returnType) }
-            .mapNotNull { method -> runCatching { method.invoke(target) }.getOrNull() }
-            .firstOrNull { value ->
-                value.javaClass.methods.any {
-                    it.returnType == Void.TYPE && it.parameterCount == 1 &&
-                        it.parameterTypes[0] == Boolean::class.javaPrimitiveType
-                }
-            }
+            .firstOrNull { method ->
+                runCatching { method.invoke(target) }.getOrNull()?.let { value ->
+                    value.javaClass.methods.any {
+                        it.returnType == Void.TYPE && it.parameterCount == 1 &&
+                            it.parameterTypes[0] == Boolean::class.javaPrimitiveType
+                    }
+                } == true
+            } ?: return null
+        dockLayoutGetters[target.javaClass] = found
+        return runCatching { found.invoke(target) }.getOrNull()
     }
+
+    private val dockLayoutGetters = Collections.synchronizedMap(WeakHashMap<Class<*>, Method>())
 
     private fun findPanelLayout(wrapper: Any?): Any? {
         val owner = wrapper ?: return null
-        return owner.javaClass.declaredFields.asSequence().mapNotNull { field ->
-            runCatching {
-                field.isAccessible = true
-                field.get(owner)
-            }.getOrNull()
-        }.firstOrNull { value ->
+        cachedPanelLayoutField(owner.javaClass)?.let { field ->
+            return runCatching { field[owner] }.getOrNull()
+        }
+        val found = allFields(owner.javaClass).firstOrNull { field ->
+            val value = runCatching { field.isAccessible = true; field.get(owner) }.getOrNull()
             value is ViewGroup && value.javaClass.declaredMethods.any { method ->
                 method.returnType == Void.TYPE && method.parameterCount == 6 &&
                     method.parameterTypes.all { it == Int::class.javaPrimitiveType }
             }
-        }
+        } ?: return null
+        found.isAccessible = true
+        panelLayoutFields[owner.javaClass] = found
+        return runCatching { found[owner] }.getOrNull()
     }
+
+    /**
+     * 面板所在字段在整个进程里是固定的（属于宿主 wrapper 类），首次定位后缓存，
+     * 后续每次滑出不再遍历全部字段。
+     */
+    private fun cachedPanelLayoutField(type: Class<*>): Field? {
+        panelLayoutFields[type]?.let { return it }
+        var current: Class<*>? = type
+        while (current != null && current != Any::class.java) {
+            panelLayoutFields[current]?.let { return it }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private val panelLayoutFields = Collections.synchronizedMap(WeakHashMap<Class<*>, Field>())
 
     /** Find the panel-release method by its invoke graph, never by its R8 name. */
     private fun hookPanelReleaseWithDexKit(module: XposedModule, loader: ClassLoader, wrapperClass: Class<*>) {
@@ -433,30 +464,28 @@ object SidebarDefaultExpandHook : BaseHook() {
             }
             panelField.isAccessible = true
             retainedPanelFields[turboClass] = panelField
-            val releases = System.loadLibrary("dexkit").let {
-                DexKitBridge.create(loader, false).use { bridge ->
-                    bridge.getClassData(turboClass)?.findMethod {
-                        matcher {
-                            returnType("void")
-                            paramTypes()
-                            invokeMethods {
-                                add {
-                                    declaredClass(panelField.type.name)
-                                    returnType("void")
-                                    paramTypes()
-                                }
+            val releases = DexKitHub.query(loader) { bridge ->
+                bridge.getClassData(turboClass)?.findMethod {
+                    matcher {
+                        returnType("void")
+                        paramTypes()
+                        invokeMethods {
+                            add {
+                                declaredClass(panelField.type.name)
+                                returnType("void")
+                                paramTypes()
                             }
                         }
-                    }?.mapNotNull { data ->
-                        runCatching { data.getMethodInstance(loader) }.getOrNull()
-                    }?.filter { method ->
-                        // The private Turbo cleanup routine is the only safe point to
-                        // preserve the panel. Lifecycle callbacks also call panel methods
-                        // during normal transitions and must remain untouched.
-                        Modifier.isPrivate(method.modifiers) && !method.isSynthetic
-                    } ?: emptyList()
-                }
-            }
+                    }
+                }?.mapNotNull { data ->
+                    runCatching { data.getMethodInstance(loader) }.getOrNull()
+                }?.filter { method ->
+                    // The private Turbo cleanup routine is the only safe point to
+                    // preserve the panel. Lifecycle callbacks also call panel methods
+                    // during normal transitions and must remain untouched.
+                    Modifier.isPrivate(method.modifiers) && !method.isSynthetic
+                } ?: emptyList()
+            } ?: emptyList()
             if (releases.isEmpty()) {
                 logWarn(module, "DexKit panel release: cleanup method unavailable")
                 return

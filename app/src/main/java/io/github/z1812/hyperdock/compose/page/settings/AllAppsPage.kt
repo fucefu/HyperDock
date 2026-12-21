@@ -17,6 +17,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +75,7 @@ internal fun AllAppsPage(
     prefs: PrefsRepository,
     onBack: () -> Unit,
     onOpenApps: () -> Unit,
+    onOpenOrder: () -> Unit,
 ) {
     val enabled = rememberBooleanPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_ENABLED, false)
     val mode = rememberStringPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_MODE, MODE_BLACKLIST)
@@ -107,6 +118,12 @@ internal fun AllAppsPage(
                     icon = null,
                     onClick = onOpenApps,
                 )
+                SettingsActionWithArrow(
+                    title = stringResource(R.string.all_apps_custom_order),
+                    summary = stringResource(R.string.all_apps_custom_order_summary),
+                    icon = null,
+                    onClick = onOpenOrder,
+                )
             }
         }
     }
@@ -116,15 +133,23 @@ internal fun AllAppsPage(
 internal fun CustomAppsPage(prefs: PrefsRepository, onBack: () -> Unit) {
     val context = LocalContext.current
     val selected = rememberStringSetPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_PACKAGES)
+    val order = rememberStringPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_ORDER, "")
     val appsState = produceState<List<LaunchableApp>?>(initialValue = null, key1 = context) {
         value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
     }
     val apps = appsState.value
-    // 进入页面时把已勾选应用置顶；勾选过程中只改变 Checkbox，不立即重排列表。
-    val orderedApps = remember(apps) {
+    // 进入页面时把已勾选应用置顶，并按「调整顺序」里记录的用户顺序排列；
+    // 勾选过程中只改变 Checkbox，不立即重排列表。
+    val orderedApps = remember(apps, order.value) {
         apps?.let { source ->
             val selectedAtLoad = selected.value
-            source.sortedByDescending { it.packageName in selectedAtLoad }
+            val recorded = order.value.split(',').filter { it.isNotBlank() }
+                .withIndex().associate { it.value to it.index }
+            source.sortedWith(
+                compareBy<LaunchableApp> { if (it.packageName in selectedAtLoad) 0 else 1 }
+                    .thenBy { recorded[it.packageName] ?: Int.MAX_VALUE }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label },
+            )
         }
     }
     var query by remember { mutableStateOf("") }
@@ -146,6 +171,19 @@ internal fun CustomAppsPage(prefs: PrefsRepository, onBack: () -> Unit) {
         selected.value = next
         // 只更新配置状态，不重新加载/重排当前页面。
         prefs.putStringSet(PrefKeys.ALL_APPS_CUSTOM_PACKAGES, next)
+        // 同步维护显示顺序：新勾选的追加到队尾，取消勾选的从顺序里摘掉。
+        // 这样「调整顺序」页打开时看到的就是用户勾选的先后次序，而不是字母序。
+        val recorded = order.value.split(',').filter { it.isNotBlank() }
+        val nextOrder = if (packageName in next) {
+            if (packageName in recorded) recorded else recorded + packageName
+        } else {
+            recorded.filterNot { it == packageName }
+        }
+        val joined = nextOrder.joinToString(",")
+        if (joined != order.value) {
+            order.value = joined
+            prefs.putString(PrefKeys.ALL_APPS_CUSTOM_ORDER, joined)
+        }
     }
 
     DetailPage(title = stringResource(R.string.all_apps_custom_apps), onBack = onBack) {
@@ -239,6 +277,156 @@ private data class LaunchableApp(
     val label: String,
     val icon: Bitmap,
 )
+
+/**
+ * 白名单模式下已选应用的顺序调整页。
+ *
+ * 顺序存进 [PrefKeys.ALL_APPS_CUSTOM_ORDER]（逗号分隔包名）。只把「当前已勾选且
+ * 记录过顺序」的应用按记录顺序展示；已勾选但未记录的（例如旧配置迁移）按包名
+ * 字母序追加在尾部，第一次调整后即被记录。
+ *
+ * 用 3 列网格而非竖排列表：原生全部应用面板本身就是网格，网格里看到的相对位置
+ * 就是滑出侧边栏后的真实位置，改完心里有数。
+ */
+@Composable
+internal fun CustomAppsOrderPage(prefs: PrefsRepository, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val selected = rememberStringSetPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_PACKAGES)
+    val order = rememberStringPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_ORDER, "")
+    val appsState = produceState<List<LaunchableApp>?>(initialValue = null, key1 = context) {
+        value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
+    }
+    val apps = appsState.value
+    // 待交换的另一格；点第一格选中，点第二格完成交换。
+    var pendingSwap by remember { mutableStateOf<String?>(null) }
+
+    // 排序列表 = order 里仍处于已勾选集合的包名 + 已勾选但未记录的（按字母序垫后）。
+    val orderedSelected: List<LaunchableApp> = remember(apps, selected.value, order.value) {
+        val source = apps ?: return@remember emptyList()
+        val byPkg = source.associateBy { it.packageName }
+        val recorded = order.value.split(',').filter { it.isNotBlank() }
+        val kept = recorded.filter { it in selected.value }.mapNotNull { byPkg[it] }
+        val appended = selected.value
+            .filterNot { pkg -> recorded.contains(pkg) }
+            .mapNotNull { byPkg[it] }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        kept + appended
+    }
+
+    fun saveOrder(next: List<LaunchableApp>) {
+        val joined = next.joinToString(",") { it.packageName }
+        order.value = joined
+        prefs.putString(PrefKeys.ALL_APPS_CUSTOM_ORDER, joined)
+    }
+
+    /** 把 [packageName] 与当前选中的格子互换位置；未选中时它就是"选中"。 */
+    fun onCellClick(packageName: String) {
+        val first = pendingSwap
+        when {
+            first == null -> pendingSwap = packageName
+            first == packageName -> pendingSwap = null
+            else -> {
+                val a = orderedSelected.indexOfFirst { it.packageName == first }
+                val b = orderedSelected.indexOfFirst { it.packageName == packageName }
+                if (a >= 0 && b >= 0) {
+                    saveOrder(orderedSelected.toMutableList().apply {
+                        this[a] = orderedSelected[b]
+                        this[b] = orderedSelected[a]
+                    })
+                }
+                pendingSwap = null
+            }
+        }
+    }
+
+    DetailPage(title = stringResource(R.string.all_apps_custom_order), onBack = onBack) {
+        if (apps == null) {
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(size = 28.dp)
+                }
+            }
+        } else if (orderedSelected.isEmpty()) {
+            item { Text(stringResource(R.string.all_apps_order_empty)) }
+        } else {
+            item {
+                Text(
+                    text = stringResource(R.string.all_apps_order_hint),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            // 每行 3 格切块放进 item，避免在 DetailPage 的 LazyColumn 里再嵌一个可滚动网格。
+            orderedSelected.chunked(3).forEachIndexed { rowIndex, rowApps ->
+                item(key = "row_$rowIndex") {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        rowApps.forEachIndexed { column, app ->
+                            val index = rowIndex * 3 + column
+                            OrderCell(
+                                app = app,
+                                position = index + 1,
+                                selected = pendingSwap == app.packageName,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onCellClick(app.packageName) },
+                            )
+                            if (column < 2) Spacer(Modifier.width(8.dp))
+                        }
+                        // 末行不足 3 格时补占位，保证每格宽度与上面各行一致。
+                        repeat(2 - rowApps.lastIndex) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 网格里的一格：图标 + 名称 + 序号。选中态用主色描边。 */
+@Composable
+private fun OrderCell(
+    app: LaunchableApp,
+    position: Int,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val borderColor = if (selected) MiuixTheme.colorScheme.primary else Color.Transparent
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .border(2.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // 序号做成压在图标左上角的小圆徽章：直接平铺文本会和图标图案叠在一起。
+        Box {
+            AppIcon(app.icon, Modifier.size(48.dp))
+            Text(
+                text = position.toString(),
+                color = Color.White,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = (-6).dp, y = (-6).dp)
+                    .background(MiuixTheme.colorScheme.primary, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = app.label,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = MiuixTheme.colorScheme.onSurface,
+            fontSize = MiuixTheme.textStyles.body2.fontSize,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
 private fun loadLaunchableApps(context: Context): List<LaunchableApp> {
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

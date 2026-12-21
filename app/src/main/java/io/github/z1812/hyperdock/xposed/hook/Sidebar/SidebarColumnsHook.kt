@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import io.github.z1812.hyperdock.PrefKeys
 import io.github.z1812.hyperdock.xposed.ConfigManager
 import io.github.z1812.hyperdock.xposed.hook.BaseHook
+import io.github.z1812.hyperdock.xposed.hook.DexKitHub
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.lang.reflect.Constructor
@@ -19,7 +20,6 @@ import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
-import org.luckypray.dexkit.DexKitBridge
 
 /**
  * 侧边栏两列。
@@ -281,26 +281,24 @@ object SidebarColumnsHook : BaseHook() {
      */
     private fun hookBoxPanel(module: XposedModule, turbo: Class<*>) {
         val boxGetter = runCatching { turbo.getMethod("getBoxView") }.getOrNull()
-        val loadBox = runCatching {
-            System.loadLibrary("dexkit")
-            DexKitBridge.create(turbo.classLoader, false).use { bridge ->
-                bridge.getClassData(turbo)?.findMethod {
-                    matcher {
-                        returnType("void")
-                        paramTypes()
-                        invokeMethods {
-                            add {
-                                declaredClass(turbo.name)
-                                name("getTargetBox")
-                                returnType("android.view.View")
-                                paramTypes()
-                            }
+        val turboLoader = turbo.classLoader ?: module.javaClass.classLoader
+        val loadBox = DexKitHub.query(turboLoader) { bridge ->
+            bridge.getClassData(turbo)?.findMethod {
+                matcher {
+                    returnType("void")
+                    paramTypes()
+                    invokeMethods {
+                        add {
+                            declaredClass(turbo.name)
+                            name("getTargetBox")
+                            returnType("android.view.View")
+                            paramTypes()
                         }
                     }
-                }?.mapNotNull { runCatching { it.getMethodInstance(turbo.classLoader) }.getOrNull() }
-                    ?.singleOrNull { !it.isSynthetic }
-            }
-        }.getOrNull()
+                }
+            }?.mapNotNull { runCatching { it.getMethodInstance(turboLoader) }.getOrNull() }
+                ?.singleOrNull { !it.isSynthetic }
+        }
         val frameParams = runCatching {
             Class.forName("android.widget.FrameLayout\$LayoutParams", false, turbo.classLoader)
         }.getOrNull()

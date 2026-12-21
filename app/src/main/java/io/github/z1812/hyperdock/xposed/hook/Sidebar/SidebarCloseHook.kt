@@ -3,9 +3,9 @@ package io.github.z1812.hyperdock.xposed.hook.Sidebar
 import android.app.Application
 import io.github.z1812.hyperdock.xposed.LogUtil as Log
 import io.github.z1812.hyperdock.xposed.hook.BaseHook
+import io.github.z1812.hyperdock.xposed.hook.DexKitHub
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
-import org.luckypray.dexkit.DexKitBridge
 import java.lang.reflect.Method
 
 /**
@@ -119,14 +119,11 @@ object SidebarCloseHook : BaseHook() {
     }
 
     private fun findMethodByString(loader: ClassLoader, string: String): Method? =
-        runCatching {
-            System.loadLibrary("dexkit")
-            DexKitBridge.create(loader, false).use { bridge ->
-                bridge.findMethod {
-                    matcher { usingStrings(string) }
-                }.firstOrNull()?.getMethodInstance(loader)
-            }
-        }.getOrNull()
+        DexKitHub.query(loader) { bridge ->
+            bridge.findMethod {
+                matcher { usingStrings(string) }
+            }.firstOrNull()?.getMethodInstance(loader)
+        }
 
     private fun isUiProcess(packageName: String, processName: String): Boolean {
         if (processName.isEmpty()) return true

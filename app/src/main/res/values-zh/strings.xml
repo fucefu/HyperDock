@@ -59,6 +59,10 @@
     <string name="all_apps_whitelist">白名单：仅显示已选择应用</string>
     <string name="all_apps_blacklist">黑名单：隐藏已选择应用</string>
     <string name="all_apps_custom_apps">自定义应用</string>
+    <string name="all_apps_custom_order">调整顺序</string>
+    <string name="all_apps_custom_order_summary">调整白名单应用在全部应用面板中的排列顺序</string>
+    <string name="all_apps_order_empty">还没有白名单应用，请先在自定义应用里勾选。</string>
+    <string name="all_apps_order_hint">先点选一个应用，再点另一个即可互换位置。网格顺序与全部应用面板一致。</string>
     <string name="all_apps_custom_apps_summary">选择需要显示或隐藏的应用</string>
     <string name="all_apps_no_apps">未找到可启动的应用</string>
     <string name="search_apps">搜索应用</string>

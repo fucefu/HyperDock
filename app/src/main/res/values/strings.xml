@@ -61,6 +61,10 @@
     <string name="all_apps_whitelist">Whitelist: show selected apps</string>
     <string name="all_apps_blacklist">Blacklist: hide selected apps</string>
     <string name="all_apps_custom_apps">Custom apps</string>
+    <string name="all_apps_custom_order">Adjust order</string>
+    <string name="all_apps_custom_order_summary">Order the whitelisted apps in the all-apps panel</string>
+    <string name="all_apps_order_empty">No whitelisted apps yet. Select apps first.</string>
+    <string name="all_apps_order_hint">Tap an app, then tap another to swap their positions. The grid order matches the all-apps panel.</string>
     <string name="all_apps_custom_apps_summary">Select apps to show or hide</string>
     <string name="all_apps_no_apps">No launchable apps found</string>
     <string name="search_apps">Search apps</string>

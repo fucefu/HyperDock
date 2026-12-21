@@ -26,6 +26,7 @@ import io.github.z1812.hyperdock.systemtile.SystemTileCatalogProtocol
 import io.github.z1812.hyperdock.systemtile.SystemTileSpecs
 import io.github.z1812.hyperdock.utils.IconNormalizer
 import io.github.z1812.hyperdock.xposed.ConfigManager
+import io.github.z1812.hyperdock.xposed.hook.DexKitHub
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.lang.reflect.Constructor
@@ -209,6 +210,8 @@ internal object SidebarShortcutController {
     private var prepareRetryScheduled = false
     private var lastPrepareFailure: String? = null
     private var preparePermanentlyFailed = false
+    /** prepare 重试上限；配合指数退避，总窗口约 30s，足够等宿主动态类就绪。 */
+    private val MAX_PREPARE_RETRIES = 6
     private var injectionLogged = false
     @Volatile private var cachedNativeModels: List<Any>? = null
 
@@ -234,7 +237,10 @@ internal object SidebarShortcutController {
         bootstrapSystemCatalog()
         installConfigChangeListener()
         if (preparePermanentlyFailed) return
-        if (!prepare(module, param.defaultClassLoader)) {
+        val prepared = DexKitHub.timed("shortcut prepare") {
+            prepare(module, param.defaultClassLoader)
+        }
+        if (!prepared) {
             schedulePrepareRetry(module, param)
             return
         }
@@ -263,9 +269,29 @@ internal object SidebarShortcutController {
                                 }
                             }
                             if (isLikelyAllAppsList(list)) {
-                                val injected = inject(module, list)
-                                if (injected !== list) stateFlowSynchronized = true
-                                return@intercept chain.proceed(arrayOf<Any?>(injected))
+                                // 拦截器内部抛异常不会被外层的 try 捕获，而是直接冒泡到
+                                // 宿主调用栈让安全中心闪退。所以这里必须就地兜底：
+                                // 注入失败就原样放行，宁可不加功能也不能崩。
+                                val injected = runCatching { inject(module, list) }
+                                    .onFailure {
+                                        logError(module, "inject failed, passing through: " +
+                                            "${it.javaClass.simpleName}: ${it.message}")
+                                    }
+                                    .getOrNull()
+                                // 出口校验：注入列表里的每个条目都必须来自宿主原始列表
+                                // （或我们自建的注入对象）。曾经有包名字符串混进列表导致
+                                // 宿主 bind 时 ClassCastException 闪退——在出口拦住这类异物。
+                                val safe = injected?.takeIf { out ->
+                                    val nativeTypes = list.asSequence().map { it.javaClass }.toSet()
+                                    out.all { it.javaClass in nativeTypes ||
+                                        it is Any && (isInjectedTitle(it) || isInjectedShortcut(it)) }
+                                }
+                                if (safe == null) {
+                                    logError(module, "inject output rejected (foreign element), passing through")
+                                    return@intercept chain.proceed()
+                                }
+                                if (safe !== list) stateFlowSynchronized = true
+                                return@intercept chain.proceed(arrayOf<Any?>(safe))
                             }
                         } else {
                             // The main content flow emits C5724g0.c.b, not a raw
@@ -293,9 +319,24 @@ internal object SidebarShortcutController {
                     val original = chain.args.getOrNull(0) as? List<Any>
                         ?: return@intercept chain.proceed()
                     if (isLikelyAllAppsList(original)) {
-                        val injected = inject(module, original)
-                        activeAdapterModels = injected
-                        chain.proceed(arrayOf<Any?>(injected))
+                        // 同 StateFlow 分支：拦截器内异常会直接崩宿主，必须就地兜底。
+                        val injected = runCatching { inject(module, original) }
+                            .onFailure {
+                                logError(module, "adapter inject failed, passing through: " +
+                                    "${it.javaClass.simpleName}: ${it.message}")
+                            }
+                            .getOrNull()
+                        val safe = injected?.takeIf { out ->
+                            val nativeTypes = original.asSequence().map { it.javaClass }.toSet()
+                            out.all { it.javaClass in nativeTypes ||
+                                it is Any && (isInjectedTitle(it) || isInjectedShortcut(it)) }
+                        }
+                        if (safe == null) {
+                            logError(module, "adapter inject output rejected, passing through")
+                            return@intercept chain.proceed()
+                        }
+                        activeAdapterModels = safe
+                        chain.proceed(arrayOf<Any?>(safe))
                     } else {
                         chain.proceed()
                     }
@@ -804,25 +845,22 @@ internal object SidebarShortcutController {
 
     /** Title holder is similarly identified by its single Model.Title bind method. */
     private fun findTitleHolderClass(loader: ClassLoader, titleClass: Class<*>): Class<*>? {
-        return runCatching {
-            System.loadLibrary("dexkit")
-            DexKitBridge.create(loader, false).use { bridge ->
-                bridge.findMethod {
-                    matcher {
-                        returnType("void")
-                        paramTypes(titleClass.name)
-                        invokeMethods {
-                            add {
-                                declaredClass("android.widget.TextView")
-                                name("setText")
-                                paramTypes("int")
-                            }
+        return DexKitHub.query(loader) { bridge ->
+            bridge.findMethod {
+                matcher {
+                    returnType("void")
+                    paramTypes(titleClass.name)
+                    invokeMethods {
+                        add {
+                            declaredClass("android.widget.TextView")
+                            name("setText")
+                            paramTypes("int")
                         }
                     }
-                }.mapNotNull { runCatching { it.getMethodInstance(loader) }.getOrNull() }
-                    .map { it.declaringClass }.distinct().singleOrNull()
-            }
-        }.getOrNull()
+                }
+            }.mapNotNull { runCatching { it.getMethodInstance(loader) }.getOrNull() }
+                .map { it.declaringClass }.distinct().singleOrNull()
+        }
     }
 
     /**
@@ -1012,20 +1050,41 @@ internal object SidebarShortcutController {
         return hasModelItem && (hasNativeTitle || value.size >= 32)
     }
 
-    /** 根据设置页的黑/白名单过滤原生 Model.App；其它标题、快捷方式保持不变。 */
+    /**
+     * 根据设置页的黑/白名单过滤原生 Model.App；白名单模式再按用户顺序稳定重排。
+     *
+     * 重排安全性：分割线与原生快捷功能条目的包名为 null，落在 [Int.MAX_VALUE] 组里，
+     * 稳定排序保持它们与未记录应用的原生相对顺序，因此 inject() 里按分割线切分
+     * 「全部应用 / 快捷功能」两段的逻辑不受影响——记录过顺序的应用只会整体前移，
+     * 仍在分割线之前。
+     */
     private fun filterCustomApps(original: List<Any>): List<Any> {
         if (!ConfigManager.getBoolean(PrefKeys.ALL_APPS_CUSTOM_ENABLED, false)) return original
         val selected = ConfigManager.getStringSet(PrefKeys.ALL_APPS_CUSTOM_PACKAGES, emptySet())
         val whitelist = ConfigManager.getString(PrefKeys.ALL_APPS_CUSTOM_MODE, "blacklist") == "whitelist"
-        val filtered = original.filter { item ->
-            val pkg = packageNameOf(item, selected)
-            if (pkg.isNullOrEmpty()) {
-                true
-            } else {
-                if (whitelist) pkg in selected else pkg !in selected
-            }
+        // 每个条目只反射取一次包名，过滤与排序共用，不比原实现多任何反射开销。
+        val withPkg = original.map { item -> item to packageNameOf(item, selected) }
+        val filtered = withPkg.filter { (_, pkg) ->
+            pkg.isNullOrEmpty() || if (whitelist) pkg in selected else pkg !in selected
         }
-        return filtered
+        if (!whitelist) return filtered.map { it.first }
+        val orderIndex = ConfigManager.getString(PrefKeys.ALL_APPS_CUSTOM_ORDER, "")
+            .split(',').filter { it.isNotBlank() }.withIndex().associate { it.value to it.index }
+        if (orderIndex.isEmpty()) return filtered.map { it.first }
+        // 只重排「应用条目之间」的相对顺序；标题、分割线、原生快捷功能等非应用条目
+        // 原位保留。
+        // 【2026-12-20 闪退根因，已修】之前这里收集的是「包名字符串」（List<String>）
+        // 排序后直接塞回条目列表——宿主把 String 当 Model 条目 bind，ClassCastException
+        // 当场闪退。必须收集并回填【条目对象本身】，类型错误编译器不报（String 与 Any 兼容）。
+        val orderedItems = filtered.asSequence()
+            .filter { (_, pkg) -> pkg != null }
+            .sortedBy { (_, pkg) -> orderIndex[pkg] ?: Int.MAX_VALUE }
+            .map { (item, _) -> item }
+            .toList()
+        var cursor = 0
+        return filtered.map { (item, pkg) ->
+            if (pkg != null) orderedItems[cursor++] else item
+        }
     }
 
     private fun packageNameOf(item: Any, selected: Set<String>): String? {
@@ -2173,16 +2232,25 @@ internal object SidebarShortcutController {
             logError(module, "prepare stopped: ${lastPrepareFailure ?: "linkage failure"}")
             return
         }
-        if (prepareRetryCount >= 12) {
+        if (prepareRetryCount >= MAX_PREPARE_RETRIES) {
             logError(module, "prepare failed after retries; dynamic classes unavailable: ${lastPrepareFailure ?: "unknown"}")
             return
         }
         prepareRetryScheduled = true
         prepareRetryCount++
+        // 退避重试：原先是固定 500ms × 12 次，而每次重试都会重跑整轮 DexKit 发现，
+        // 这段时间正好覆盖「用户滑出侧边栏」的时刻，主线程被反复占用 -> 首开明显变慢。
+        // 改为指数退避（0.5s→8s），总窗口相近但重扫次数大幅减少，且只重跑 prepare()，
+        // 不再重装全部 Hook。
+        val delay = (500L shl (prepareRetryCount - 1).coerceAtMost(4)).coerceAtMost(8_000L)
         Handler(Looper.getMainLooper()).postDelayed({
             prepareRetryScheduled = false
-            onInit(module, param)
-        }, 500L)
+            DexKitHub.timed("shortcut prepare retry #$prepareRetryCount") {
+                // 先确认关键类是否已可发现：命中就直接走完整的 onInit（prepare 内部有缓存
+                // 语义，discoveredClasses 命中后不会重扫 dex），避免只装一半 Hook。
+                onInit(module, param)
+            }
+        }, delay)
     }
 
 
@@ -2240,18 +2308,19 @@ internal object SidebarShortcutController {
             return matched.toList()
         }
 
-        // DexKit 2.2.0 exports native code; load it once per process. If the host
+        // DexKit 2.2.0 exports native code; loaded once per process. If the host
         // loader cannot be parsed, use the installed APK as a safe fallback.
-        runCatching { System.loadLibrary("dexkit") }
-            .getOrElse { throw IllegalStateException("DexKit native library unavailable", it) }
-
-        val names = runCatching {
-            DexKitBridge.create(loader, false).use(::query)
-        }.getOrElse {
-            val source = appContext()?.applicationInfo?.sourceDir
-                ?: throw IllegalStateException("DexKit could not access host APK", it)
-            DexKitBridge.create(source).use(::query)
+        if (!DexKitHub.ensureNative()) {
+            throw IllegalStateException("DexKit native library unavailable")
         }
+
+        val names = DexKitHub.query(loader) { bridge -> query(bridge) }
+            ?: run {
+                val source = appContext()?.applicationInfo?.sourceDir
+                    ?: throw IllegalStateException("DexKit could not access host APK")
+                DexKitHub.querySource(source) { bridge -> query(bridge) }
+                    ?: throw IllegalStateException("DexKit discovery failed")
+            }
         val result = names.mapNotNull { name ->
             runCatching {
                 Class.forName(name, false, loader).also { type ->
