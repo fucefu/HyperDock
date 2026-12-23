@@ -1,4 +1,4 @@
-﻿package io.github.z1812.hyperdock.compose.page.settings
+package io.github.z1812.hyperdock.compose.page.settings
 
 import io.github.z1812.hyperdock.PrefKeys
 
@@ -12,9 +12,11 @@ import io.github.z1812.hyperdock.R
 import io.github.z1812.hyperdock.compose.component.DetailPage
 import io.github.z1812.hyperdock.compose.component.PreferenceSwitch
 import io.github.z1812.hyperdock.compose.component.SectionTitle
+import io.github.z1812.hyperdock.compose.component.SettingsActionWithArrow
 import io.github.z1812.hyperdock.compose.data.PrefsRepository
 import io.github.z1812.hyperdock.compose.data.rememberBooleanPreference
 import io.github.z1812.hyperdock.compose.service.AppService
+import io.github.z1812.hyperdock.xposed.LogUtil
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Hide
@@ -25,6 +27,7 @@ import top.yukonga.miuix.kmp.icon.extended.Update
 internal fun MiscPage(
     prefs: PrefsRepository,
     onBack: () -> Unit,
+    onOpenLog: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val hideDesktopIcon = rememberBooleanPreference(prefs, KEY_HIDE_DESKTOP_ICON, false)
@@ -56,7 +59,23 @@ internal fun MiscPage(
                     stringResource(R.string.debug_log_summary),
                     MiuixIcons.Settings,
                     debugLog.value,
-                ) { debugLog.value = it; prefs.putBoolean(KEY_DEBUG_LOG, it) }
+                ) {
+                    debugLog.value = it
+                    prefs.putBoolean(KEY_DEBUG_LOG, it)
+                    // 让 App 进程立即生效，不必重启
+                    LogUtil.updateAppDebugFlag(it)
+                }
+            }
+        }
+        item {
+            SectionTitle(stringResource(R.string.log_title))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SettingsActionWithArrow(
+                    title = stringResource(R.string.log_title),
+                    icon = MiuixIcons.Update,
+                    summary = stringResource(R.string.log_entry_summary),
+                    onClick = onOpenLog,
+                )
             }
         }
     }

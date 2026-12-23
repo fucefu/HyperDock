@@ -62,6 +62,7 @@ import io.github.z1812.hyperdock.compose.page.SettingsPage
 import io.github.z1812.hyperdock.compose.page.home.OverviewPage
 import io.github.z1812.hyperdock.compose.page.home.rememberHomeOverviewState
 import io.github.z1812.hyperdock.compose.page.settings.BackupRestorePage
+import io.github.z1812.hyperdock.compose.page.settings.LogPage
 import io.github.z1812.hyperdock.compose.page.settings.MiscPage
 import io.github.z1812.hyperdock.compose.page.settings.SidebarBehaviorPage
 import io.github.z1812.hyperdock.compose.page.settings.AllAppsPage
@@ -420,7 +421,16 @@ internal fun HyperDockAppRoot(prefs: PrefsRepository) {
                                     },
                                 )
                                 SettingsDetail.Theme -> ThemeSettingsPage(prefs, ::closeDetail)
-                                SettingsDetail.Misc -> MiscPage(prefs, ::closeDetail)
+                                SettingsDetail.Misc -> MiscPage(
+                                    prefs,
+                                    ::closeDetail,
+                                    onOpenLog = {
+                                        // 杂项 → 日志：同级切换，返回时回到详情首页而不是杂项
+                                        visibleDetail = SettingsDetail.Log
+                                        detailShown = true
+                                    },
+                                )
+                                SettingsDetail.Log -> LogPage(::closeDetail)
                                 SettingsDetail.BackupRestore -> BackupRestorePage(::closeDetail)
                             }
 

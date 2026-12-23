@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="module_description">HyperOS 侧边栏增强模块</string>
 
@@ -162,6 +162,39 @@
     <string name="shortcut_device_controls">设备控制</string>
 
     <string name="misc">杂项</string>
+    <string name="log_title">日志</string>
+    <string name="log_entry_summary">查看模块与 Hook 日志，可复制或另存</string>
+    <string name="log_status">状态</string>
+    <string name="log_status_file">日志文件</string>
+    <string name="log_status_hook">Hook 进程</string>
+    <string name="log_status_sink">Hook 通道</string>
+    <string name="log_sink_never">尚未收到 Hook 日志（重启系统界面 / 安全中心后出现）</string>
+    <string name="log_sink_ok">%1$s（pid %2$d）已上报 %3$d 行 · 来源 %4$s · 丢弃 %5$d</string>
+    <string name="log_status_scope">模块作用域</string>
+    <string name="log_scope_ok">侧边栏两个作用域均已勾选</string>
+    <string name="log_scope_partial">缺少作用域：%1$s，勾选并重启对应进程后才有 Hook 日志</string>
+    <string name="log_scope_missing">未勾选作用域：%1$s，Hook 日志将一直为空</string>
+    <string name="log_scope_unavailable">尚未连接 LSPosed</string>
+    <string name="log_status_name">命名规则</string>
+    <string name="log_status_hint">按天一个文件，保留 7 天，总计 5 MB</string>
+    <string name="log_hook_never">暂无 Hook 日志</string>
+    <string name="log_hook_active">最近上报于 %1$d 分钟前</string>
+    <string name="log_actions">操作</string>
+    <string name="log_copy">复制全部</string>
+    <string name="log_save">另存为文件</string>
+    <string name="log_share">分享</string>
+    <string name="log_refresh">刷新</string>
+    <string name="log_clear">清空显示</string>
+    <string name="log_preview">最近日志</string>
+    <string name="log_open_viewer">窗口查看</string>
+    <string name="log_viewer_title">日志窗口</string>
+    <string name="log_viewer_summary">在窗口内滑动查看，关闭返回</string>
+    <string name="log_btn_close">关闭</string>
+    <string name="log_empty">还没有日志</string>
+    <string name="log_copied">日志已复制</string>
+    <string name="log_saved">日志已保存</string>
+    <string name="log_save_failed">日志保存失败</string>
+    <string name="log_cleared">显示已清空，已保存的文件不受影响</string>
     <string name="hide_desktop_icon">隐藏桌面图标</string>
     <string name="hide_desktop_icon_summary">从桌面隐藏应用图标，隐藏后可通过 LSPosed 管理器打开</string>
     <string name="check_update">启动时检查更新</string>

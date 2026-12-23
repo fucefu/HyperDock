@@ -23,3 +23,16 @@ opencode.json
 
 # 工作副本：验证记录、构建产物、诊断日志，不入库
 /_work/
+
+# 构建临时目录（-Djava.io.tmpdir 指向此处）
+/.buildtmp/
+
+# 个人签名与凭据（仓库内 signing/debug.keystore 是标准调试证书，除外）
+/signing/*.jks
+/signing/*.keystore
+!/signing/debug.keystore
+*.p12
+*.pem
+*.key
+adbkey
+.env

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="module_description">Sidebar enhancements for HyperOS</string>
 
@@ -166,6 +166,39 @@
 
     <!-- Misc -->
     <string name="misc">Misc</string>
+    <string name="log_title">Logs</string>
+    <string name="log_entry_summary">View module and Hook logs, copy or save them</string>
+    <string name="log_status">Status</string>
+    <string name="log_status_file">Log file</string>
+    <string name="log_status_hook">Hook processes</string>
+    <string name="log_status_sink">Hook channel</string>
+    <string name="log_sink_never">Hook has not reported yet (restart SystemUI / Security app)</string>
+    <string name="log_sink_ok">%1$s (pid %2$d) reported %3$d lines · via %4$s · dropped %5$d</string>
+    <string name="log_status_scope">Module scope</string>
+    <string name="log_scope_ok">Both sidebar scopes enabled</string>
+    <string name="log_scope_partial">Missing scope: %1$s — Hook logs stay empty until enabled</string>
+    <string name="log_scope_missing">Not enabled for %1$s — Hook logs stay empty</string>
+    <string name="log_scope_unavailable">LSPosed not connected yet</string>
+    <string name="log_status_name">File name</string>
+    <string name="log_status_hint">One file per day, kept 7 days, 5 MB in total</string>
+    <string name="log_hook_never">No Hook log yet</string>
+    <string name="log_hook_active">Last reported %1$d min ago</string>
+    <string name="log_actions">Actions</string>
+    <string name="log_copy">Copy all</string>
+    <string name="log_save">Save to file</string>
+    <string name="log_share">Share</string>
+    <string name="log_refresh">Refresh</string>
+    <string name="log_clear">Clear display</string>
+    <string name="log_preview">Recent logs</string>
+    <string name="log_open_viewer">View window</string>
+    <string name="log_viewer_title">Log window</string>
+    <string name="log_viewer_summary">Scroll inside the window; close to return</string>
+    <string name="log_btn_close">Close</string>
+    <string name="log_empty">No logs yet</string>
+    <string name="log_copied">Logs copied</string>
+    <string name="log_saved">Logs saved</string>
+    <string name="log_save_failed">Failed to save logs</string>
+    <string name="log_cleared">Display cleared; saved files are kept</string>
     <string name="hide_desktop_icon">Hide desktop icon</string>
     <string name="hide_desktop_icon_summary">Hide the app icon from launcher. Open via LSPosed Manager after hiding</string>
     <string name="check_update">Check for updates on launch</string>

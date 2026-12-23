@@ -1,4 +1,4 @@
-﻿package io.github.z1812.hyperdock
+package io.github.z1812.hyperdock
 
 import io.github.z1812.hyperdock.PrefKeys
 
@@ -15,11 +15,13 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.z1812.hyperdock.compose.data.PrefsRepository
 import io.github.z1812.hyperdock.compose.navigation.HyperDockAppRoot
 import io.github.z1812.hyperdock.compose.theme.HyperDockTheme
+import io.github.z1812.hyperdock.xposed.LogUtil as Log
 
-/** 绾?Android/Compose 搴旂敤鍏ュ彛銆?*/
+/** Android/Compose 应用入口。 */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.i(TAG, "onCreate ver=${BuildConfig.BUILD_TIME} dark=${resources.configuration.uiMode}")
         window.clearFlags(
             WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
                 WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION,
@@ -50,5 +52,18 @@ class MainActivity : ComponentActivity() {
                 HyperDockAppRoot(repository)
             }
         }
+        Log.i(TAG, "content set")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Log.i(TAG, "onResume")
+    }
+
+    override fun onPause() {
+        Log.i(TAG, "onPause")
+        super.onPause()
     }
 }
+
+private const val TAG = "Activity"

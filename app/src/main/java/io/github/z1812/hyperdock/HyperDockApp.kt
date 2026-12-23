@@ -3,6 +3,7 @@ package io.github.z1812.hyperdock
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.z1812.hyperdock.log.AppLog
 import io.github.z1812.hyperdock.xposed.LogUtil as Log
 import io.github.z1812.hyperdock.compose.data.PrefsRepository
 import io.github.z1812.hyperdock.compose.data.ShortcutPruner
@@ -34,6 +35,12 @@ class HyperDockApp : Application(), XposedServiceHelper.OnServiceListener {
 
     override fun onCreate() {
         super.onCreate()
+        // 日志最先装：后面任何一步失败都要能在设置页「日志」里看到
+        AppLog.install(this)
+        // 关键修正：App 进程读不到 RemotePreferences，调试开关必须读本地偏好，
+        // 否则 App 侧所有 LogUtil 调用都会被当成「调试关」而丢弃（2026-12-22 实测）
+        Log.attachAppContext(this)
+        Log.i(TAG, "app onCreate start")
         AppLocaleController.apply(this, configPrefs.getString(PrefKeys.LOCALE, "").orEmpty())
         // 放在注册监听器与绑定 XposedService 之前：此时清理的写入不会走增量同步，
         // 而是随后由 onServiceBind 的 syncAllToRemote 全量 diff 一次性带到 Hook 进程。

@@ -44,5 +44,13 @@
                 <action android:name="io.github.z1812.hyperdock.action.SYSTEM_TILE_CATALOG" />
             </intent-filter>
         </receiver>
+        <!-- Hook 进程（安全中心 / SystemUI，uid 1000）把日志批次交给这个 ContentProvider，
+             由本 App 写进自己的 files/logs/。用 provider 而不是广播：MIUI 会拦掉发给
+             未运行 App 的广播（auto start 限制）。exported 必须为 true，provider 内部只放行
+             system uid / 本 App / 已知宿主包名。 -->
+        <provider
+            android:name=".log.HookLogProvider"
+            android:authorities="io.github.z1812.hyperdock.logs"
+            android:exported="true" />
     </application>
 </manifest>

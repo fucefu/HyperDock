@@ -1,4 +1,4 @@
-﻿package io.github.z1812.hyperdock.compose.page
+package io.github.z1812.hyperdock.compose.page
 
 import io.github.z1812.hyperdock.PrefKeys
 
@@ -32,6 +32,7 @@ internal enum class SettingsDetail {
     QuickFunctions,
     Theme,
     Misc,
+    Log,
     BackupRestore,
 }
 

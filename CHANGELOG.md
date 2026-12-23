@@ -1,0 +1,38 @@
+# Changelog
+
+本项目 fork 自 [@1812z](https://github.com/1812z) 的 [1812z/HyperDock](https://github.com/1812z/HyperDock)（MIT）。
+格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号沿用上游 `1.2.0`，
+fork 侧改动以日期段落记录，不另起四段式版本号。
+
+## [未发布]
+
+### 新增
+- Hook 日志链路：新增 `log/HookLogProvider.kt`（ContentProvider，authority
+  `io.github.z1812.hyperdock.logs`），Hook 进程（安全中心 / 系统界面）把日志批次交给模块 App，
+  App 未运行时由系统拉起 App 写盘。
+- `log/HookContext.kt`：在 Hook 进程里解析可用的 `Context`（`AndroidAppHelper` →
+  `ActivityThread.getApplication()` / `getSystemContext()`），并记录解析来源/失败原因。
+- `log/HookLogQueue.kt`：有界日志批次队列（每批 ≤100 行 / ≤100KB，单行 ≤4000 字符，上限 2000 行丢最旧）。
+- `log/CrashBridge.kt`：进程级未捕获异常写日志，保留原处理器。
+- 设置 → 杂项 → 日志页：状态区显示日志文件路径、Hook 进程最近上报时间、Hook 通道
+  （宿主 / pid / 累计行数 / Context 来源 / 丢弃数）、模块作用域、命名规则；操作区提供复制全部、
+  另存为文件、分享、清空显示；最近日志可页内预览或「窗口查看」大窗口。
+- JVM 单测：`LogFormatTest`（脱敏 / 轮转 / 命名 / 行格式）与 `HookLogQueueTest`（批次与丢弃策略）。
+
+### 修改
+- `xposed/HyperDockModule.kt`：日志初始化不再反射 `Context.createApplicationContext`
+  （抽象实例方法，`invoke(null, …)` 必然抛 `NullPointerException: null receiver`），
+  改为挂载 `HookLog` 并延迟解析 `Context`。
+- `xposed/LogUtil.kt`：Hook 进程日志进入 `HookLog` 批次队列；模块 App 进程读本地偏好判断调试开关。
+- `log/HookLog.kt`：改为「内存队列 + ContentProvider」；发送失败不丢行并指数退避（1.5s → 30s），
+  发送串行化避免重复投递。
+- `log/AppLog.kt`：移除日志页会话订阅与广播刷新（页面改为每秒轮询）；`importLines(text)` 简化。
+- `app/build.gradle.kts`：`BUILD_TIME` 取构建时刻，`versionName` 带构建时间；debug 使用项目内
+  `signing/debug.keystore`。
+
+### 移除
+- `log/SystemLogBridge.kt`：全量拦截 `android.util.Log.println` 会与日志线程互相递归，
+  并把宿主进程日志全部灌入。
+- `log/LogRefreshReceiver.kt`（含 `LogStaging`）：MIUI 会丢弃发给未运行 App 的广播
+  （`process is not permitted to auto start`），且跨应用读取宿主数据目录在 Android 11+ 不可用。
+- Hook 侧「直写模块私有目录」及其降级链：宿主进程与应用进程属主不同，按 DAC 无法写入。
