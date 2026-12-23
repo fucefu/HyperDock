@@ -283,8 +283,7 @@ internal object SidebarShortcutController {
                                 // 宿主 bind 时 ClassCastException 闪退——在出口拦住这类异物。
                                 val safe = injected?.takeIf { out ->
                                     val nativeTypes = list.asSequence().map { it.javaClass }.toSet()
-                                    out.all { it.javaClass in nativeTypes ||
-                                        it is Any && (isInjectedTitle(it) || isInjectedShortcut(it)) }
+                                    out.none { isForeignElement(it, nativeTypes) }
                                 }
                                 if (safe == null) {
                                     logError(module, "inject output rejected (foreign element), passing through")
@@ -328,11 +327,26 @@ internal object SidebarShortcutController {
                             .getOrNull()
                         val safe = injected?.takeIf { out ->
                             val nativeTypes = original.asSequence().map { it.javaClass }.toSet()
-                            out.all { it.javaClass in nativeTypes ||
-                                it is Any && (isInjectedTitle(it) || isInjectedShortcut(it)) }
+                            out.none { isForeignElement(it, nativeTypes) }
                         }
                         if (safe == null) {
-                            logError(module, "adapter inject output rejected, passing through")
+                            if (injected == null) {
+                                logError(module, "adapter inject returned null, passing through")
+                            } else {
+                                // 只报类型与数量，不打印具体条目：排查「哪个异物被判拒」需要它
+                                val nativeTypes = original.asSequence().map { it.javaClass }.toSet()
+                                val foreign = injected.count { isForeignElement(it, nativeTypes) }
+                                val injectedCount = injected.count {
+                                    isInjectedTitle(it) || isInjectedShortcut(it)
+                                }
+                                val distinctTypes = injected.map { it.javaClass.simpleName }.distinct().take(6)
+                                logError(
+                                    module,
+                                    "adapter inject output rejected: size=${injected.size} " +
+                                        "foreign=$foreign injected=$injectedCount nativeTypes=${nativeTypes.size} " +
+                                        "types=$distinctTypes",
+                                )
+                            }
                             return@intercept chain.proceed()
                         }
                         activeAdapterModels = safe
@@ -1119,6 +1133,18 @@ internal object SidebarShortcutController {
     }
 
     private fun isDividerModel(item: Any): Boolean = dividerModel?.javaClass == item.javaClass
+
+    /**
+     * 出口校验：注入结果里的每个条目必须是宿主原始列表出现过的类型，或本模块自建对象。
+     *
+     * 分割线（`dividerModel`）是宿主的单例条目，原生列表里可能根本没出现（单分组时无分割线），
+     * 但它确实是宿主自有类型、能正常 bind —— 之前只按「原列表出现过的类型」判断，
+     * 结果每次注入都被判成异物、整条注入被放行掉（2026-12-23 实机日志：
+     * `size=30 foreign=2 injected=9 nativeTypes=2 types=[Title, Shortcut, b, App]`，`b` 即分割线）。
+     */
+    private fun isForeignElement(item: Any, nativeTypes: Set<Class<*>>): Boolean =
+        item.javaClass !in nativeTypes &&
+            !isInjectedTitle(item) && !isInjectedShortcut(item) && !isDividerModel(item)
 
     private fun buildTitle(styleRes: Int, title: String): Any? {
         val ctor = titleCtor ?: return null
