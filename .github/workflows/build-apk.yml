@@ -35,7 +35,9 @@ jobs:
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -1)"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37" "build-tools;37.0.0"
+          echo "== available Android 37 packages =="
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list | grep -E "platforms;android-37|build-tools;37" | head -20 || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Build release APK
         env:
