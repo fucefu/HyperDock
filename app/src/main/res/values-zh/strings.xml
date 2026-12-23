@@ -53,6 +53,10 @@
     <string name="sidebar_quick_slot_group_quick_launch">快速启动</string>
     <string name="sidebar_quick_slot_empty">暂无可选内容</string>
     <string name="all_apps">全部应用</string>
+    <string name="left_dock_apps_title">左栏应用</string>
+    <string name="left_dock_apps_summary">勾选的应用会显示在左侧栏；原有快捷功能保持不变。</string>
+    <string name="left_dock_apps_unavailable">暂时连不上侧栏服务，请先展开一次侧栏后重试。</string>
+    <string name="left_dock_apps_retry">重试</string>
     <string name="all_apps_custom_enabled">启用自定义全部应用</string>
     <string name="all_apps_custom_enabled_summary">选择全部应用面板中显示或隐藏的应用</string>
     <string name="all_apps_custom_mode">选择模式</string>

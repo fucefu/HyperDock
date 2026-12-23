@@ -22,6 +22,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.z1812.hyperdock.PrefKeys
 import io.github.z1812.hyperdock.quicklaunch.QuickLaunchFormat
+import io.github.z1812.hyperdock.editentry.EditEntry
 import io.github.z1812.hyperdock.systemtile.SystemTileCatalogProtocol
 import io.github.z1812.hyperdock.systemtile.SystemTileSpecs
 import io.github.z1812.hyperdock.utils.IconNormalizer
@@ -188,6 +189,7 @@ internal object SidebarShortcutController {
     private var quickInfoTypeClass: Class<*>? = null
     private var shortcutQuickInfoField: Field? = null
     private var editStateNone: Any? = null
+    private var editStateClass: Class<*>? = null
     private var titleIntField: Field? = null
     private var titleStringField: Field? = null
     private var holderTextViewField: Field? = null
@@ -556,6 +558,7 @@ internal object SidebarShortcutController {
             } ?: throw ClassNotFoundException("Model.Shortcut constructor")
             val quickInfoClass = shortcutCtorCandidate.parameterTypes[0]
             val editStateClass = shortcutCtorCandidate.parameterTypes[2]
+            this.editStateClass = editStateClass
             shortcutQuickInfoField = shortcutClass.declaredFields.firstOrNull {
                 it.type == quickInfoClass
             }?.also { it.isAccessible = true }
@@ -964,9 +967,21 @@ internal object SidebarShortcutController {
         // one particular section; it is inserted between rendered sections below.
         val nativeQuickFunctions = if (dividerIndex >= 0) filtered.drop(dividerIndex + 1) else emptyList()
         val hasSectionConfig = ConfigManager.contains(PrefKeys.SIDEBAR_SECTION_CONFIGURED)
+        val editing = isEditModeList(source)
         if (!hasSectionConfig && quickFunctions.isEmpty() && ordered.isEmpty()) {
             injectedPrefixSize = 0
             officialItemCount = filtered.size
+            if (editing) {
+                val plus = buildEditPlusItem()
+                if (plus != null) {
+                    val out = ArrayList<Any>(filtered.size + 1)
+                    out.addAll(filtered)
+                    out.add(plus)
+                    injectedTail = listOf(plus)
+                    activeAdapterModels = out
+                    return out
+                }
+            }
             injectedTail = emptyList()
             return filtered
         }
@@ -997,6 +1012,12 @@ internal object SidebarShortcutController {
                     buildTitle(QUICK_ACTIONS_TITLE_ID, SidebarSectionConfig.quickActionsTitle())?.let { result.add(it) }
                     quickFunctions.forEach { id -> buildShortcut(id)?.let { result.add(it) } }
                 }
+            }
+        }
+        if (editing) {
+            buildEditPlusItem()?.let { plus ->
+                result.add(plus)
+                created++
             }
         }
         officialItemCount = nativeAllApps.size + nativeQuickFunctions.size
@@ -1039,6 +1060,31 @@ internal object SidebarShortcutController {
     }
 
     /** 安全中心内 StateFlow 是通用容器；必须排除小窗/其它列表。 */
+    /** 编辑态的原生 Model.App / Model.Shortcut 带非 NONE 的 editState；普通面板全是 NONE。 */
+    private fun isEditModeList(list: List<*>): Boolean {
+        val stateType = editStateClass ?: return false
+        val none = editStateNone ?: return false
+        for (item in list) {
+            if (item == null) continue
+            val getter = runCatching {
+                item.javaClass.methods.firstOrNull { it.parameterCount == 0 && it.returnType == stateType }
+            }.getOrNull() ?: continue
+            val state = runCatching { getter.invoke(item) }.getOrNull() ?: continue
+            if (state != none) return true
+        }
+        return false
+    }
+
+    /** 编辑态右下角追加的「添加应用」磁贴；点击 id 见 EditEntry，被现有点击 Hook 接管。 */
+    private fun buildEditPlusItem(): Any? {
+        val qiCtor = quickInfoCtor ?: return null
+        val ctor = shortcutCtor ?: return null
+        val qi = newQuickInfo(qiCtor) ?: return null
+        val label = if (SidebarSectionConfig.isChinese()) "添加应用" else "Add app"
+        if (!writeQuickInfo(qi, EditEntry.ID_OPEN_APPS_FILTER, ShortcutTarget("", "", label, null))) return null
+        return runCatching { ctor.newInstance(qi, false, editStateNone) }.getOrNull()
+    }
+
     private fun isLikelyAllAppsList(value: List<*>): Boolean {
         if (value.isEmpty()) return false
         val model = modelRootType
@@ -1356,6 +1402,15 @@ internal object SidebarShortcutController {
         val quickInfo = quickInfoFromModel(model)
             ?: run { logNow("icon bind skipped: no quick info on ${model.javaClass.name}"); return }
         val componentId = quickInfoId(quickInfo).removePrefix(ID_PREFIX)
+        if (EditEntry.isEditEntry(componentId)) {
+            quickIconBindings.remove(imageView)
+            tileViews.entries.removeAll { it.value === imageView }
+            runCatching {
+                styleTileIcon(imageView, EditEntryArt.plusGlyph(), enabled = false, normalized = true)
+                imageView.contentDescription = if (EditEntry.isLeftAppsEntry(componentId)) "添加左栏应用" else "添加应用"
+            }
+            return
+        }
         val isQuickLaunch = QuickLaunchFormat.isQuickLaunch(componentId)
         tileViews.entries.removeAll { it.value === imageView }
         if (isQuickLaunch) {
@@ -2014,6 +2069,8 @@ internal object SidebarShortcutController {
      */
     internal fun shouldAutoClose(id: String): Boolean {
         if (id.isBlank()) return false
+        // 编辑入口是跳去配置页，不能顺带把侧栏收掉。
+        if (EditEntry.isEditEntry(id)) return false
         val mode = ConfigManager.getString(PrefKeys.SIDEBAR_AUTO_CLOSE_MODE, PrefKeys.AUTO_CLOSE_ALL)
         if (mode == PrefKeys.AUTO_CLOSE_OFF) return false
         // 开关类磁贴保持展开（点一下 WiFi 就把侧边栏收掉会很别扭）。
@@ -2040,6 +2097,11 @@ internal object SidebarShortcutController {
      * 速记旁那一格（[SidebarDockSlotHook]），两者共用同一套分流规则。
      */
     internal fun launchById(context: android.content.Context, id: String): Boolean {
+        if (EditEntry.isEditEntry(id)) {
+            val route = if (EditEntry.isLeftAppsEntry(id)) EditEntry.ROUTE_LEFT_DOCK else EditEntry.ROUTE_APPS_FILTER
+            SidebarEditEntryHook.finishEditAndOpen(context, route)
+            return true
+        }
         if (SidebarQuickSlotConfig.isApp(id)) {
             val pkg = SidebarQuickSlotConfig.packageOf(id)
             val intent = runCatching { context.packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()

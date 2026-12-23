@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Process
+import io.github.z1812.hyperdock.editentry.EditEntry
 
 /**
  * Hook → 模块 App 的日志入口（manifest 注册的 ContentProvider，exported）。
@@ -28,6 +29,15 @@ class HookLogProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == EditEntry.METHOD_DOCK_SNAPSHOT) {
+            val appContext = context?.applicationContext ?: return null
+            if (!isAllowedCaller()) {
+                throw SecurityException("uid ${Binder.getCallingUid()} is not allowed to write HyperDock dock state")
+            }
+            val bundle = extras ?: return null
+            EditEntry.writeSnapshot(appContext, bundle)
+            return Bundle.EMPTY
+        }
         if (method != LogPipeProtocol.METHOD_APPEND) return null
         val appContext = context?.applicationContext ?: return null
         if (!isAllowedCaller()) {

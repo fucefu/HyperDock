@@ -55,6 +55,10 @@
     <string name="sidebar_quick_slot_group_quick_launch">Quick launch</string>
     <string name="sidebar_quick_slot_empty">Nothing available yet</string>
     <string name="all_apps">All apps</string>
+    <string name="left_dock_apps_title">Left dock apps</string>
+    <string name="left_dock_apps_summary">Checked apps are shown in the left dock. Existing shortcuts stay untouched.</string>
+    <string name="left_dock_apps_unavailable">Sidebar service is not ready yet. Open the sidebar once, then retry.</string>
+    <string name="left_dock_apps_retry">Retry</string>
     <string name="all_apps_custom_enabled">Use custom app list</string>
     <string name="all_apps_custom_enabled_summary">Choose which apps are shown in the all-apps panel</string>
     <string name="all_apps_custom_mode">Selection mode</string>

@@ -76,6 +76,7 @@ internal fun AllAppsPage(
     onBack: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenOrder: () -> Unit,
+    onOpenLeftDock: () -> Unit,
 ) {
     val enabled = rememberBooleanPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_ENABLED, false)
     val mode = rememberStringPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_MODE, MODE_BLACKLIST)
@@ -124,6 +125,12 @@ internal fun AllAppsPage(
                     icon = null,
                     onClick = onOpenOrder,
                 )
+                SettingsActionWithArrow(
+                    title = stringResource(R.string.left_dock_apps_title),
+                    summary = stringResource(R.string.left_dock_apps_summary),
+                    icon = null,
+                    onClick = onOpenLeftDock,
+                )
             }
         }
     }
@@ -135,7 +142,7 @@ internal fun CustomAppsPage(prefs: PrefsRepository, onBack: () -> Unit) {
     val selected = rememberStringSetPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_PACKAGES)
     val order = rememberStringPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_ORDER, "")
     val appsState = produceState<List<LaunchableApp>?>(initialValue = null, key1 = context) {
-        value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
+        value = withContext(Dispatchers.IO) { loadAllLaunchableApps(context) }
     }
     val apps = appsState.value
     // 进入页面时把已勾选应用置顶，并按「调整顺序」里记录的用户顺序排列；
@@ -243,7 +250,7 @@ internal fun CustomAppsPage(prefs: PrefsRepository, onBack: () -> Unit) {
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AppIcon(app.icon, Modifier.size(44.dp))
+                        AllAppsIcon(app.icon, Modifier.size(44.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -272,7 +279,7 @@ internal fun CustomAppsPage(prefs: PrefsRepository, onBack: () -> Unit) {
     }
 }
 
-private data class LaunchableApp(
+internal data class LaunchableApp(
     val packageName: String,
     val label: String,
     val icon: Bitmap,
@@ -294,7 +301,7 @@ internal fun CustomAppsOrderPage(prefs: PrefsRepository, onBack: () -> Unit) {
     val selected = rememberStringSetPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_PACKAGES)
     val order = rememberStringPreference(prefs, PrefKeys.ALL_APPS_CUSTOM_ORDER, "")
     val appsState = produceState<List<LaunchableApp>?>(initialValue = null, key1 = context) {
-        value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
+        value = withContext(Dispatchers.IO) { loadAllLaunchableApps(context) }
     }
     val apps = appsState.value
     // 待交换的另一格；点第一格选中，点第二格完成交换。
@@ -404,7 +411,7 @@ private fun OrderCell(
     ) {
         // 序号做成压在图标左上角的小圆徽章：直接平铺文本会和图标图案叠在一起。
         Box {
-            AppIcon(app.icon, Modifier.size(48.dp))
+            AllAppsIcon(app.icon, Modifier.size(48.dp))
             Text(
                 text = position.toString(),
                 color = Color.White,
@@ -428,7 +435,7 @@ private fun OrderCell(
     }
 }
 
-private fun loadLaunchableApps(context: Context): List<LaunchableApp> {
+internal fun loadAllLaunchableApps(context: Context): List<LaunchableApp> {
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
     val pm = context.packageManager
     return pm.queryIntentActivities(intent, 0)
@@ -456,7 +463,7 @@ private fun Drawable.toBitmap(context: Context): Bitmap {
 }
 
 @Composable
-private fun AppIcon(icon: Bitmap, modifier: Modifier) {
+internal fun AllAppsIcon(icon: Bitmap, modifier: Modifier) {
     Image(
         bitmap = icon.asImageBitmap(),
         contentDescription = null,

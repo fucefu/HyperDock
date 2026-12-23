@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import io.github.z1812.hyperdock.PrefKeys
+import io.github.z1812.hyperdock.editentry.EditEntry
 import io.github.z1812.hyperdock.xposed.ConfigManager
 import io.github.z1812.hyperdock.xposed.hook.BaseHook
 import io.github.libxposed.api.XposedModule
@@ -70,6 +71,8 @@ object SidebarDockSlotHook : BaseHook() {
     @Volatile private var itemBindMethod: Method? = null
     @Volatile private var itemClickMethod: Method? = null
     @Volatile private var slotItem: Any? = null
+    /** 原地编辑态左栏末尾的自建「＋」条目（与 slotItem 同套 Proxy，但只为编辑态追加）。 */
+    @Volatile private var editPlusItem: Any? = null
     @Volatile private var nativeList: List<Any> = emptyList()
 
     /** 资源 id 在宿主里按包名解析，解析一次即可。 */
@@ -405,7 +408,16 @@ object SidebarDockSlotHook : BaseHook() {
                 lastStripped = list
                 lastSlotId = id
                 lastTwoColumns = twoColumnsEnabled()
-                val injected = inject(module, list)
+                var injected = inject(module, list)
+                if (isEditList(list)) {
+                    val plus = createEditPlusItem(module)
+                    if (plus != null) {
+                        val out = ArrayList<Any>(injected.size + 1)
+                        out.addAll(injected)
+                        out.add(plus)
+                        injected = out
+                    }
+                }
                 lastInjected = injected
                 SidebarDockState.displayList = injected
                 log(
@@ -538,9 +550,92 @@ object SidebarDockSlotHook : BaseHook() {
 
     /** 把上次注入的条目从宿主传回来的列表里剔除，保证每次最多只有一个槽位。 */
     private fun strip(list: List<Any>): List<Any> {
-        val existing = slotItem ?: return list
-        if (list.none { it === existing }) return list
-        return ArrayList<Any>(list.filter { it !== existing })
+        val slot = slotItem
+        val plus = editPlusItem
+        if (list.none { it === slot || it === plus }) return list
+        return ArrayList<Any>(list.filter { it !== slot && it !== plus })
+    }
+
+    /**
+     * 原地编辑态：宿主用 r0.c(list, 16) 重建左栏，真实条目（z7.e 的应用/快捷方式副本）
+     * 的编辑标记 b() 为 true，不足 16 个用 z7.d 占位。普通态这两条都不成立。
+     */
+    private fun isEditList(list: List<Any>): Boolean {
+        val marked = list.any { item ->
+            runCatching {
+                val method = item.javaClass.methods.firstOrNull {
+                    it.name == "b" && it.parameterCount == 0 &&
+                        it.returnType == Boolean::class.javaPrimitiveType
+                } ?: return@runCatching false
+                method.invoke(item) == true
+            }.getOrDefault(false)
+        }
+        if (marked) return true
+        return list.any { it.javaClass.name == "z7.d" }
+    }
+
+    /** 左侧 dock 末尾的＋（编辑态专用）。 */
+    private fun createEditPlusItem(module: XposedModule): Any? {
+        editPlusItem?.let { return it }
+        val iface = itemInterface ?: return null
+        val bind = itemBindMethod ?: return null
+        val click = itemClickMethod ?: return null
+        val loader = iface.classLoader ?: return null
+        val ref = arrayOfNulls<Any>(1)
+        val handler = InvocationHandler { _, method, args ->
+            when {
+                method == bind -> {
+                    bindEditPlus(args?.firstOrNull())
+                    null
+                }
+                method == click -> null
+                method.name == "equals" -> ref[0] === args?.firstOrNull()
+                method.name == "hashCode" -> System.identityHashCode(ref[0])
+                method.name == "toString" -> "hyperdock::edit-plus"
+                else -> defaultValue(method.returnType)
+            }
+        }
+        val proxy = runCatching { Proxy.newProxyInstance(loader, arrayOf<Class<*>>(iface), handler) }
+            .onFailure { logWarn(module, "edit plus proxy failed: ${it.message}") }
+            .getOrNull() ?: return null
+        ref[0] = proxy
+        editPlusItem = proxy
+        log(module, "edit plus item created via ${iface.name}")
+        return proxy
+    }
+
+    /** 把代理条目绑成“大圆＋”按钮；宿主随后会重设图标 listener，延后一帧覆盖。 */
+    private fun bindEditPlus(holder: Any?) {
+        val itemView = findItemView(holder) ?: return
+        val context = itemView.context ?: return
+        resolveResources(context)
+        itemView.visibility = View.VISIBLE
+        itemView.alpha = 1f
+        itemView.findViewById<View>(dividerResId)?.visibility = View.GONE
+        itemView.findViewById<View>(placeholderResId)?.visibility = View.GONE
+        val indicatorId = runCatching {
+            context.resources.getIdentifier("ivIndicator", "id", context.packageName)
+        }.getOrDefault(0)
+        if (indicatorId != 0) itemView.findViewById<View>(indicatorId)?.visibility = View.GONE
+        val icon = itemView.findViewById<View>(iconResId) as? ImageView ?: return
+        icon.visibility = View.VISIBLE
+        icon.setPadding(0, 0, 0, 0)
+        icon.imageTintList = null
+        icon.imageTintMode = null
+        icon.clearColorFilter()
+        icon.imageAlpha = 255
+        icon.setImageDrawable(EditEntryArt.plusBadge(context))
+        icon.contentDescription = "添加左栏应用"
+        itemView.contentDescription = "添加左栏应用"
+        val target = editPlusItem
+        itemView.post {
+            if (editPlusItem !== target) return@post
+            val click = View.OnClickListener {
+                SidebarEditEntryHook.finishEditAndOpen(context, EditEntry.ROUTE_LEFT_DOCK)
+            }
+            itemView.setOnClickListener(click)
+            icon.setOnClickListener(click)
+        }
     }
 
     /**

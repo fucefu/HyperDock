@@ -86,6 +86,11 @@ object PrefKeys {
     const val SIDEBAR_SECTION_ORDER = "sidebar_section_order"
     const val SIDEBAR_SECTION_CONFIGURED = "sidebar_section_configured"
 
+    // 侧栏「左栏应用」管理：App 页面写这三项，Hook 进程监听并读写原生左侧栏清单 global_dock_apps。
+    const val LEFT_DOCK_APPS = "left_dock_apps"
+    const val LEFT_DOCK_WRITE_SEQ = "left_dock_write_seq"
+    const val LEFT_DOCK_REFRESH_SEQ = "left_dock_refresh_seq"
+
     const val CONFIG_APP_VERSION = "config_app_version"
     const val CONFIG_SCHEMA_VERSION = "config_schema_version"
 
@@ -148,5 +153,8 @@ object PrefKeys {
         SIDEBAR_SECTION_VISIBILITY,
         SIDEBAR_SECTION_ORDER,
         SIDEBAR_SECTION_CONFIGURED,
+        LEFT_DOCK_APPS,
+        LEFT_DOCK_WRITE_SEQ,
+        LEFT_DOCK_REFRESH_SEQ,
     )
 }

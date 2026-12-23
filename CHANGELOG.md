@@ -18,6 +18,15 @@ fork 侧改动以日期段落记录，不另起四段式版本号。
   （宿主 / pid / 累计行数 / Context 来源 / 丢弃数）、模块作用域、命名规则；操作区提供复制全部、
   另存为文件、分享、清空显示；最近日志可页内预览或「窗口查看」大窗口。
 - JVM 单测：`LogFormatTest`（脱敏 / 轮转 / 命名 / 行格式）与 `HookLogQueueTest`（批次与丢弃策略）。
+- 侧栏原地编辑态（点铅笔后）两个「＋」入口：右侧「全部小窗应用」列表底部新增「添加应用」磁贴
+  （`SidebarShortcutController` 按编辑态 `editState != NONE` 识别），左侧 dock 列表底部新增「＋」代理条目
+  （`SidebarDockSlotHook`）；点击先完成并退出原生编辑，再打开 HyperDock。
+- 新增 `editentry/EditEntry.kt`（深链路由、快照与命令广播协议）与
+  `compose/page/settings/LeftAppsPage.kt`（「左栏应用」管理页，直接读写安全中心原生
+  `global_dock_apps`，保留快捷方式条目）；`SidebarEditEntryHook` 在安全中心主进程与 `:ui`
+  进程安装 `LeftDockBridge`，以显式广播命令通道 + `HookLogProvider` 回传快照（偏好变更回调
+  覆盖安装新版模块后可能不再送达，广播作主通道、偏好同步保留为兜底）。
+- 「设置 → 全部应用」卡片在「自定义应用」「调整顺序」之后新增「左栏应用」入口，直达新增管理页。
 
 ### 修改
 - `xposed/HyperDockModule.kt`：日志初始化不再反射 `Context.createApplicationContext`
