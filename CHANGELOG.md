@@ -4,7 +4,7 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号沿用上游 `1.2.0`，
 fork 侧改动以日期段落记录，不另起四段式版本号。
 
-## [未发布]
+## [fork-v1.2.0-r1] - 2026-12-23
 
 ### 新增
 - Hook 日志链路：新增 `log/HookLogProvider.kt`（ContentProvider，authority
