@@ -4,6 +4,16 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号沿用上游 `1.2.0`，
 fork 侧改动以日期段落记录，不另起四段式版本号。
 
+## [fork-v1.2.0-r3] - 2026-12-25
+
+### 修复
+- 侧边栏「快捷功能」点击无反应：`SidebarShortcutController.handleInjectedClick` 只把带 `hyperdock::` 前缀的 QuickInfo 交给模块 `launchById()` 分流，原生 `Model.Shortcut` 回落到宿主 `v7.m.onClick → v7.n.B(view)` 的原生启动，不再被 `sendQsBridgeClick(...)` 的兜底 `return true` 吞掉。
+- `SidebarShortcutController.resetNativeIcon` 新增子 View 点击监听清理：原生重绑时清掉注入时期挂到子 View 的 `OnClickListener` 并 `isClickable = false` 复位（`setOnClickListener(null)` 不会复位 clickable），避免 ViewHolder 复用后点到旧注入动作或子 View 继续消费触摸。
+
+### 修改
+- `gradle.properties`：`appVersionCode` 5 → 6。
+- `.github/workflows/build-apk.yml`：`workflow_dispatch` 的 `tag` 默认值更新为 `fork-v1.2.0-r3`。
+
 ## [fork-v1.2.0-r2] - 2026-12-25
 
 ### 修改

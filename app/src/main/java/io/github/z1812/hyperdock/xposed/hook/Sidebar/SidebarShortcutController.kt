@@ -1491,6 +1491,22 @@ internal object SidebarShortcutController {
         return null
     }
 
+    /**
+     * 清掉注入时为条目子 View 挂的点击监听，rootView 本身保留。
+     * 原生 m.l() 在每次绑定时把 rootView 的监听重设回 holder；只有子 View 会残留。
+     */
+    private fun clearInjectedChildClickListeners(root: View) {
+        if (root !is ViewGroup) return
+        for (index in 0 until root.childCount) {
+            val child = root.getChildAt(index)
+            child.setOnClickListener(null)
+            // setOnClickListener(null) 不会把 clickable 复位；残留的 clickable=true
+            // 仍会让子 View 消费触摸，父 rootView 的原生 onClick 就收不到。
+            child.isClickable = false
+            clearInjectedChildClickListeners(child)
+        }
+    }
+
     private fun findImageView(holder: Any): ImageView? {
         var type: Class<*>? = holder.javaClass
         while (type != null && type != Any::class.java) {
@@ -1876,6 +1892,12 @@ internal object SidebarShortcutController {
     }
 
     private fun resetNativeIcon(holder: Any) {
+        // 注入条目绑定时 installDirectShortcutClick() 会给条目内所有子 View 挂点击
+        // 监听；原生重绑只会把 rootView 的监听重置回 holder，子 View 上的闭包会
+        // 残留。ViewHolder 复用给原生条目后点到图标/文字会触发旧的注入动作，这里清掉。
+        if (shortcutModelField?.declaringClass?.isInstance(holder) == true) {
+            findItemView(holder)?.let(::clearInjectedChildClickListeners)
+        }
         val imageView = findImageView(holder) ?: return
         quickIconBindings.remove(imageView)
         // 视图已复用给原生条目：移除 tileViews 注册，防止状态广播按陈旧
@@ -2063,6 +2085,10 @@ internal object SidebarShortcutController {
             Log.e(TAG, "click dispatch model has no QuickInfo: ${model.javaClass.name}")
             return false
         }
+        // 原生「快捷功能」与注入条目共用 Model.Shortcut / 同一个 ViewHolder。
+        // 只有带模块前缀的条目才归 launchById() 分流；否则原生 id 会在
+        // launchById() 末尾被当成未知条目返回 true，Hook 就把原生点击吞掉。
+        if (!quickInfoId(quickInfo).startsWith(ID_PREFIX)) return false
         val context = runCatching {
             (shortcutIconViewField?.get(holder) as? ImageView)?.context
         }.getOrNull() ?: appContext() ?: return false
