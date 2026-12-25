@@ -6,7 +6,7 @@ on:
       tag:
         description: "Release tag (fork-v<upstream>-r<N>)"
         required: true
-        default: "fork-v1.2.0-r1"
+        default: "fork-v1.2.0-r2"
         type: string
 
 permissions:

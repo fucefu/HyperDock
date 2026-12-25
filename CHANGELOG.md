@@ -4,6 +4,22 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号沿用上游 `1.2.0`，
 fork 侧改动以日期段落记录，不另起四段式版本号。
 
+## [fork-v1.2.0-r2] - 2026-12-25
+
+### 修改
+- 侧边栏快捷方式类发现（`SidebarShortcutController.discoverClasses`）：把对 73 个 model / 参数类型
+  逐一的 `findMethod` 全量扫描合并为一次 `anyOf` 扫描（`java.util.List`、`android.view.View`
+  两个精确参数类型 + `com.miui.dock.allapps.` 包前缀参数类型）。真机 `:ui` 冷启动实测
+  `shortcut prepare` 从 1930–3418ms 降到 342ms，模块同步初始化从约 2.7s 降到约 0.8s。
+- `SidebarShortcutController.prepare` 与 `discoverClasses` 增加分段耗时日志（沿用 `debug_log`
+  开关），便于后续定位冷启动耗时。
+
+### 修复
+- 宿主候选类的方法签名引用 javac-only 类型（`javax.lang.model.type.TypeMirror`）时，
+  反射 `declaredMethods` 会抛 `NoClassDefFoundError` 导致整轮 prepare 失败；现在
+  `findAdapterClass` / `findShortcutHolderClass` / `findSpanSizeMethods` / `findModelItemType`
+  与 holder 字段扫描按候选 `runCatching` 隔离，坏类跳过、继续匹配真正的 holder。
+
 ## [fork-v1.2.0-r1] - 2026-12-23
 
 ### 新增

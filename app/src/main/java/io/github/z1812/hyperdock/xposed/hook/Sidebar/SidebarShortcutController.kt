@@ -40,6 +40,8 @@ import java.util.WeakHashMap
 import java.util.Locale
 import java.util.concurrent.Executors
 import org.luckypray.dexkit.DexKitBridge
+import org.luckypray.dexkit.query.enums.StringMatchType
+import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /**
  * 快捷方式栏目注入。
@@ -538,14 +540,16 @@ internal object SidebarShortcutController {
             officialItemCount = 0
             injectedTail = emptyList()
             activeAdapterModels = emptyList()
-            val adapterClass = findAdapterClass(loader)
+            val adapterClass = DexKitHub.timed("prep/adapterClass") { findAdapterClass(loader) }
                 ?: throw ClassNotFoundException("all-apps adapter by signature")
-            val modelClass = findModelRootClass(loader)
+            Log.d(TAG, "adapterClass=${adapterClass.name}")
+            val modelClass = DexKitHub.timed("prep/modelRoot") { findModelRootClass(loader) }
                 ?: throw ClassNotFoundException("all-apps model root by nested constructors")
+            Log.d(TAG, "modelRoot=${modelClass.name}")
             modelRootType = modelClass
-            val titleClass = findTitleModelClass(modelClass)
+            val titleClass = DexKitHub.timed("prep/titleModel") { findTitleModelClass(modelClass) }
                 ?: throw ClassNotFoundException("Model.Title by constructor")
-            val shortcutClass = findShortcutModelClass(modelClass)
+            val shortcutClass = DexKitHub.timed("prep/shortcutModel") { findShortcutModelClass(modelClass) }
                 ?: throw ClassNotFoundException("Model.Shortcut by constructor")
             titleModelType = titleClass
             shortcutModelType = shortcutClass
@@ -576,25 +580,27 @@ internal object SidebarShortcutController {
             adapterModelsField = adapterClass.declaredFields.singleOrNull {
                 !Modifier.isStatic(it.modifiers) && List::class.java.isAssignableFrom(it.type)
             }?.also { it.isAccessible = true }
-            spanSizeMethods = findSpanSizeMethods(loader)
+            spanSizeMethods = DexKitHub.timed("prep/spanSizeMethods") { findSpanSizeMethods(loader) }
 
             // 不依赖 r8 优化后的字段/方法签名：只按公开语义寻找单参数 setValue，
             // 并在运行时以 List 参数/值做校验。不同版本可能有桥接重载，全部去重 hook。
             // StateFlow discovery is opportunistic. A foreign field type must
             // never abort the whole hook; adapter injection remains available.
             stateFlowSetMethods = runCatching {
-                findStateFlowSetters(adapterClass, loader)
+                DexKitHub.timed("prep/stateFlowSetters") { findStateFlowSetters(adapterClass, loader) }
             }.getOrDefault(emptyList())
 
-            val titleHolderClass = findTitleHolderClass(loader, titleClass)
+            val titleHolderClass = DexKitHub.timed("prep/titleHolder") { findTitleHolderClass(loader, titleClass) }
                 ?: throw ClassNotFoundException("title holder by signature")
             titleBindMethod = titleHolderClass.declaredMethods.firstOrNull { m ->
                 !Modifier.isAbstract(m.modifiers) &&
                     m.returnType == Void.TYPE && m.parameterCount == 1 && m.parameterTypes[0] == titleClass
             }
 
-            val shortcutHolderClass = findShortcutHolderClass(loader, shortcutClass)
-                ?: throw ClassNotFoundException("shortcut holder by signature")
+            val shortcutHolderClass = DexKitHub.timed("prep/shortcutHolder") {
+                findShortcutHolderClass(loader, shortcutClass)
+            } ?: throw ClassNotFoundException("shortcut holder by signature")
+            Log.d(TAG, "shortcutHolder=${shortcutHolderClass.name}")
             // onClick/Model$c 逻辑在快捷 holder 的父类中；由实际继承关系取得，
             // 基础点击逻辑从快捷持有者的父类取得。
             val shortcutBaseHolderClass = shortcutHolderClass.superclass
@@ -649,20 +655,22 @@ internal object SidebarShortcutController {
             }?.also { it.isAccessible = true }
             var holderType: Class<*>? = shortcutHolderClass
             while (holderType != null && holderType != Any::class.java) {
-                if (shortcutIconViewField == null) {
-                    shortcutIconViewField = holderType.declaredFields.firstOrNull {
-                        ImageView::class.java.isAssignableFrom(it.type)
-                    }?.also { it.isAccessible = true }
-                }
-                if (shortcutModelField == null) {
-                    shortcutModelField = holderType.declaredFields.firstOrNull {
-                        it.type == shortcutClass
-                    }?.also { it.isAccessible = true }
-                }
-                if (holderCurrentModelField == null) {
-                    holderCurrentModelField = holderType.declaredFields.firstOrNull {
-                        modelItemType?.let { type -> it.type == type } == true
-                    }?.also { it.isAccessible = true }
+                runCatching {
+                    if (shortcutIconViewField == null) {
+                        shortcutIconViewField = holderType.declaredFields.firstOrNull {
+                            ImageView::class.java.isAssignableFrom(it.type)
+                        }?.also { it.isAccessible = true }
+                    }
+                    if (shortcutModelField == null) {
+                        shortcutModelField = holderType.declaredFields.firstOrNull {
+                            it.type == shortcutClass
+                        }?.also { it.isAccessible = true }
+                    }
+                    if (holderCurrentModelField == null) {
+                        holderCurrentModelField = holderType.declaredFields.firstOrNull {
+                            modelItemType?.let { type -> it.type == type } == true
+                        }?.also { it.isAccessible = true }
+                    }
                 }
                 holderType = holderType.superclass
             }
@@ -681,6 +689,7 @@ internal object SidebarShortcutController {
         } catch (t: Throwable) {
             lastPrepareFailure = "${t.javaClass.simpleName}: ${t.message}"
             log(module, "prepare deferred: $lastPrepareFailure")
+            Log.w(TAG, "prepare stack", t)
             false
         }
     }
@@ -782,11 +791,13 @@ internal object SidebarShortcutController {
         baseHolderClass: Class<*>,
         titleClass: Class<*>,
         shortcutClass: Class<*>,
-    ): Class<*>? = baseHolderClass.declaredMethods.firstOrNull { method ->
-        method.parameterCount == 1 && method.returnType == Void.TYPE &&
-            method.parameterTypes[0].declaringClass?.let { it == titleClass.declaringClass } == true &&
-            method.parameterTypes[0] != titleClass && method.parameterTypes[0] != shortcutClass
-    }?.parameterTypes?.firstOrNull()
+    ): Class<*>? = runCatching {
+        baseHolderClass.declaredMethods.firstOrNull { method ->
+            method.parameterCount == 1 && method.returnType == Void.TYPE &&
+                method.parameterTypes[0].declaringClass?.let { it == titleClass.declaringClass } == true &&
+                method.parameterTypes[0] != titleClass && method.parameterTypes[0] != shortcutClass
+        }?.parameterTypes?.firstOrNull()
+    }.getOrNull()
 
     private fun findConcreteViewMethod(type: Class<*>, preferOnClick: Boolean): Method? {
         val methods = generateSequence(type as Class<*>?) { it.superclass }
@@ -810,7 +821,11 @@ internal object SidebarShortcutController {
         return discoverClasses(loader).sortedBy {
             if (it.packageName == "com.miui.dock.allapps") 0 else 1
         }.firstOrNull { candidate ->
-            candidate.declaredMethods.any {
+            // 候选类来自整个宿主 dex，个别类的方法签名引用 javac-only 类型
+            // （javax.lang.model.type.TypeMirror），解析 parameterTypes 会抛
+            // NoClassDefFoundError；单个坏候选不能拖垮整轮 prepare。
+            runCatching {
+                candidate.declaredMethods.any {
                     it.parameterCount == 1 && it.returnType == Void.TYPE &&
                         List::class.java.isAssignableFrom(it.parameterTypes[0])
                 } && candidate.declaredMethods.any {
@@ -818,6 +833,7 @@ internal object SidebarShortcutController {
                         it.parameterCount >= 2 && !it.parameterTypes[0].isPrimitive &&
                         it.parameterTypes[1] == Int::class.javaPrimitiveType
                 }
+            }.getOrDefault(false)
         }
     }
 
@@ -829,15 +845,21 @@ internal object SidebarShortcutController {
         .asSequence()
         .filter { it.packageName == "com.miui.dock.allapps" }
         .filter { candidate ->
-            generateSequence(candidate.superclass as Class<*>?) { it.superclass }
-                .any { it.name.contains("GridLayoutManager") }
+            runCatching {
+                generateSequence(candidate.superclass as Class<*>?) { it.superclass }
+                    .any { it.name.contains("GridLayoutManager") }
+            }.getOrDefault(false)
         }
-        .flatMap { it.declaredMethods.asSequence() }
+        .flatMap { candidate ->
+            runCatching { candidate.declaredMethods.asSequence() }.getOrDefault(emptySequence())
+        }
         .filter { method ->
-            !Modifier.isAbstract(method.modifiers) &&
-                method.returnType == Int::class.javaPrimitiveType &&
-                method.parameterCount == 1 &&
-                method.parameterTypes[0] == Int::class.javaPrimitiveType
+            runCatching {
+                !Modifier.isAbstract(method.modifiers) &&
+                    method.returnType == Int::class.javaPrimitiveType &&
+                    method.parameterCount == 1 &&
+                    method.parameterTypes[0] == Int::class.javaPrimitiveType
+            }.getOrDefault(false)
         }
         .onEach { it.isAccessible = true }
         .toList()
@@ -845,18 +867,22 @@ internal object SidebarShortcutController {
     /** Find the real holder in the current SecurityCenter dex by the model signature. */
     private fun findShortcutHolderClass(loader: ClassLoader, shortcutClass: Class<*>): Class<*>? {
         return discoverClasses(loader).firstOrNull { candidate ->
-            val bindsShortcut = candidate.declaredMethods.any { method ->
-                method.parameterCount == 1 && method.returnType == Void.TYPE &&
-                    method.parameterTypes[0] == shortcutClass
-            }
-            val handlesView = candidate.declaredMethods.any { method ->
-                method.parameterCount == 1 &&
-                    View::class.java.isAssignableFrom(method.parameterTypes[0])
-            } || candidate.superclass?.declaredMethods?.any { method ->
-                method.parameterCount == 1 &&
-                    View::class.java.isAssignableFrom(method.parameterTypes[0])
-            } == true
-            bindsShortcut && handlesView
+            // 父类 declaredMethods 同样可能解析到 javac-only 类型而抛
+            // NoClassDefFoundError；按候选隔离，跳过坏类继续找真正的 holder。
+            runCatching {
+                val bindsShortcut = candidate.declaredMethods.any { method ->
+                    method.parameterCount == 1 && method.returnType == Void.TYPE &&
+                        method.parameterTypes[0] == shortcutClass
+                }
+                val handlesView = candidate.declaredMethods.any { method ->
+                    method.parameterCount == 1 &&
+                        View::class.java.isAssignableFrom(method.parameterTypes[0])
+                } || candidate.superclass?.declaredMethods?.any { method ->
+                    method.parameterCount == 1 &&
+                        View::class.java.isAssignableFrom(method.parameterTypes[0])
+                } == true
+                bindsShortcut && handlesView
+            }.getOrDefault(false)
         }
     }
 
@@ -2361,8 +2387,10 @@ internal object SidebarShortcutController {
             // used by All Apps and its obfuscated holders. An empty query
             // materializes unrelated classes which may reference javac-only
             // TypeMirror/TypeElement before our safety filter can run.
-            val modelData = bridge.findClass {
-                searchPackages("com.miui.dock.allapps")
+            val modelData = DexKitHub.timed("disc/findClass") {
+                bridge.findClass {
+                    searchPackages("com.miui.dock.allapps")
+                }
             }
             val matched = modelData.asSequence()
                 .map { it.name }
@@ -2370,20 +2398,33 @@ internal object SidebarShortcutController {
             // Holder/adapter packages are R8-obfuscated and vary by build.
             // Find their declaring classes from parameter types instead of
             // embedding names such as o7/u7/kp in the module.
-            modelData.asSequence()
-                .filter { it.name.contains('$') }
-                .forEach { model ->
-                    runCatching {
-                        bridge.findMethod { matcher { paramTypes(model.name) } }
-                            .forEach { method -> matched += method.className }
+            // 原实现对 73 个类型各做一次 findMethod 全量扫描 = 3.1s（:ui 冷启动
+            // 的大头）。现在合并为一次扫描：List / View 两个精确参数类型，加上
+            // 宿主 All Apps 包下所有类型的前缀匹配（覆盖原来的全部嵌套 model 类，
+            // 多出的同包类型只多几个候选，不影响匹配）。anyOf 是必需的——DexKit
+            // 的 SimilarRegex 不支持参数类型（C++ 端会 abort）。
+            val singleParam = DexKitHub.timed("disc/findMethod anyOf3") {
+                bridge.findMethod {
+                    matcher {
+                        anyOf(
+                            MethodMatcher().apply { paramTypes("java.util.List") },
+                            MethodMatcher().apply { paramTypes("android.view.View") },
+                            MethodMatcher().apply {
+                                params {
+                                    add {
+                                        type(
+                                            "com.miui.dock.allapps.",
+                                            StringMatchType.StartsWith,
+                                            false,
+                                        )
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
-            listOf("java.util.List", "android.view.View").forEach { parameterType ->
-                runCatching {
-                    bridge.findMethod { matcher { paramTypes(parameterType) } }
-                        .forEach { method -> matched += method.className }
-                }
             }
+            singleParam.forEach { method -> matched += method.className }
             // Nested Model classes are the useful metadata hit; load their
             // enclosing root as well so declaredClasses/constructors can be inspected.
             matched.toList().forEach { name ->
@@ -2409,22 +2450,25 @@ internal object SidebarShortcutController {
                 DexKitHub.querySource(source) { bridge -> query(bridge) }
                     ?: throw IllegalStateException("DexKit discovery failed")
             }
-        val result = names.mapNotNull { name ->
-            runCatching {
-                Class.forName(name, false, loader).also { type ->
-                    // Some host classes mention javac-only types such as
-                    // javax.lang.model.element.TypeElement. Loading the Class
-                    // object can succeed, while resolving reflection metadata
-                    // still throws NoClassDefFoundError; exclude those classes
-                    // before the signature matchers inspect them.
-                    type.declaredMethods
-                    type.declaredConstructors
-                    type.declaredFields
-                    type.declaredClasses
-                }
-            }.getOrNull()
+        val result = DexKitHub.timed("shortcut class load") {
+            names.mapNotNull { name ->
+                runCatching {
+                    Class.forName(name, false, loader).also { type ->
+                        // Some host classes mention javac-only types such as
+                        // javax.lang.model.element.TypeElement. Loading the Class
+                        // object can succeed, while resolving reflection metadata
+                        // still throws NoClassDefFoundError; exclude those classes
+                        // before the signature matchers inspect them.
+                        type.declaredMethods
+                        type.declaredConstructors
+                        type.declaredFields
+                        type.declaredClasses
+                    }
+                }.getOrNull()
+            }
         }
         discoveredClasses = result
+        Log.d(TAG, "discoverClasses: names=${names.size} loaded=${result.size}")
         return result
     }
 
