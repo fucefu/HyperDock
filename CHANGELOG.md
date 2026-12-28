@@ -4,6 +4,20 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号沿用上游 `1.2.0`，
 fork 侧改动以日期段落记录，不另起四段式版本号。
 
+## [fork-v1.2.0-r4] - 2026-12-28
+
+### 新增
+- `xposed/hook/AllAppsLoadPerfHook.kt`（仅安全中心 `:ui` 进程）：修复「全部应用 / 快捷方式」加载慢，逐项对应真机计时：
+  - `com.miui.common.g.c`：先用一次 `getInstalledPackagesAsUser(0, 999)` 批量查 user 999；结果为空直接返回 false（等价原来的 catch），不再让每个包都抛 `NameNotFoundException` 打栈；存在双开包时仍走原方法。
+  - `MiuiMultiWindowUtils.getFreeformSuggestionList`：60s 内存缓存，并把结果存成 `hyperdock_perf_cache` 的 `freeform_v1` 快照（记录时间 + 已装包 `包名:versionCode` 与系统 freeform 黑名单的签名）。过期或新进程时签名一致就立即返回旧列表，并在后台线程重算预热（约 0.83–0.90s，不挡界面）；签名不一致则同步重算。
+  - `PackageItemInfo.loadLabel`：持久化缓存（key=`包名|labelRes|versionCode`，文件头校验 locale），命中直接返回字符串；避免每包约 3.5ms 的 `getText` / `getResourcesForApplication` 加载。
+- 实测（安全中心 `:ui`）：触摸→全部应用 254 项由 4.515s 降到 label 缓存命中 0.594s、freeform TTL 过期后 0.874s；`:ui` 重启后首次展开不再同步等 1.0–1.5s 的 freeform 重算。
+
+### 修改
+- `xposed/HyperDockModule.kt`：在 `com.miui.securitycenter` 分支接入 `AllAppsLoadPerfHook`（+2 行）。
+- `gradle.properties`：`appVersionCode` 6 → 7。
+- `.github/workflows/build-apk.yml`：`workflow_dispatch` 的 `tag` 默认值更新为 `fork-v1.2.0-r4`。
+
 ## [fork-v1.2.0-r3] - 2026-12-25
 
 ### 修复

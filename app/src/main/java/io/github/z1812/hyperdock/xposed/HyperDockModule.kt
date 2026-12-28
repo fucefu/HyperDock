@@ -7,6 +7,7 @@ import io.github.z1812.hyperdock.xposed.hook.Sidebar.SidebarDefaultExpandHook
 import io.github.z1812.hyperdock.xposed.hook.Sidebar.SidebarEditEntryHook
 import io.github.z1812.hyperdock.xposed.hook.Sidebar.SidebarShortcutHook
 import io.github.z1812.hyperdock.xposed.hook.Sidebar.SidebarQsBridgeHook
+import io.github.z1812.hyperdock.xposed.hook.AllAppsLoadPerfHook
 import io.github.z1812.hyperdock.log.HookLog
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
@@ -45,6 +46,7 @@ class HyperDockModule : XposedModule() {
                 SidebarColumnsHook.init(this, param)
                 SidebarDockSlotHook.init(this, param)
                 SidebarEditEntryHook.install(this, param)
+                AllAppsLoadPerfHook.init(this, param)
             }
             "com.android.systemui" -> {
                 SidebarQsBridgeHook.init(this, param)
